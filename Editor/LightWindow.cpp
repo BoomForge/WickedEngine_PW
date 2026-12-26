@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "ArtistHistory.h"
 #include "LightWindow.h"
 
 using namespace wi::ecs;
@@ -34,6 +35,10 @@ void LightWindow::Create(EditorComponent* _editor)
 
 	float mod_x = 10;
 
+	auto bindSlider = pixelwolf::MakeSliderBinder(*editor,
+		[](Scene&, const PickResult& pick) { return pick.entity; },
+		[](Scene& scene, Entity id) { return scene.lights.GetComponent(id); });
+
 	auto forEachSelected = [this] (auto func) {
 		return [this, func] (auto args) {
 			wi::scene::Scene& scene = editor->GetCurrentScene();
@@ -58,65 +63,65 @@ void LightWindow::Create(EditorComponent* _editor)
 	y += colorPicker.GetScale().y + 5;
 
 	intensitySlider.Create(0, 1000, 0, 100000, "Intensity: ");
-	intensitySlider.OnSlide(forEachSelected([] (auto light, auto args) {
-		light->intensity = args.fValue;
-	}));
+	bindSlider(intensitySlider, [](const LightComponent& c) { return c.intensity; }, [](auto light, float value) {
+		light->intensity = value;
+	});
 	intensitySlider.SetEnabled(false);
 	intensitySlider.SetTooltip("Brightness of light in. The units that this is defined in depend on the type of light. \nPoint and spot lights use luminous intensity in candela (lm/sr) while directional lights use illuminance in lux (lm/m2).");
 	AddWidget(&intensitySlider);
 
 	rangeSlider.Create(1, 1000, 0, 100000, "Range: ");
-	rangeSlider.OnSlide(forEachSelected([] (auto light, auto args) {
-		light->range = args.fValue;
-	}));
+	bindSlider(rangeSlider, [](const LightComponent& c) { return c.range; }, [](auto light, float value) {
+		light->range = value;
+	});
 	rangeSlider.SetEnabled(false);
 	rangeSlider.SetTooltip("Adjust the maximum range the light can affect.");
 	AddWidget(&rangeSlider);
 
 	radiusSlider.Create(0, 10, 0, 100000, "Radius: ");
-	radiusSlider.OnSlide(forEachSelected([] (auto light, auto args) {
-		light->radius = args.fValue;
-	}));
+	bindSlider(radiusSlider, [](const LightComponent& c) { return c.radius; }, [](auto light, float value) {
+		light->radius = value;
+	});
 	radiusSlider.SetEnabled(false);
 	radiusSlider.SetTooltip("[Experimental] Adjust the radius of the light source.\nFor directional light, this will only affect ray traced shadow softness.");
 	AddWidget(&radiusSlider);
 
 	lengthSlider.Create(0, 10, 0, 100000, "Length: ");
-	lengthSlider.OnSlide(forEachSelected([] (auto light, auto args) {
-		light->length = args.fValue;
-	}));
+	bindSlider(lengthSlider, [](const LightComponent& c) { return c.length; }, [](auto light, float value) {
+		light->length = value;
+	});
 	lengthSlider.SetEnabled(false);
 	lengthSlider.SetTooltip("Adjust the length of the light source.\nWith this you can make capsule light out of a point light.");
 	AddWidget(&lengthSlider);
 
 	heightSlider.Create(0, 10, 0, 100000, "Height: ");
-	heightSlider.OnSlide(forEachSelected([] (auto light, auto args) {
-		light->height = args.fValue;
-	}));
+	bindSlider(heightSlider, [](const LightComponent& c) { return c.height; }, [](auto light, float value) {
+		light->height = value;
+	});
 	heightSlider.SetEnabled(false);
 	heightSlider.SetTooltip("Adjust the height of the rectangle light source.\n");
 	AddWidget(&heightSlider);
 
 	outerConeAngleSlider.Create(0.1f, XM_PIDIV2 - 0.01f, 0, 100000, "Outer Cone Angle: ");
-	outerConeAngleSlider.OnSlide(forEachSelected([] (auto light, auto args) {
-		light->outerConeAngle = args.fValue;
-	}));
+	bindSlider(outerConeAngleSlider, [](const LightComponent& c) { return c.outerConeAngle; }, [](auto light, float value) {
+		light->outerConeAngle = value;
+	});
 	outerConeAngleSlider.SetEnabled(false);
 	outerConeAngleSlider.SetTooltip("Adjust the main cone aperture for spotlight.");
 	AddWidget(&outerConeAngleSlider);
 
 	innerConeAngleSlider.Create(0, XM_PI - 0.01f, 0, 100000, "Inner Cone Angle: ");
-	innerConeAngleSlider.OnSlide(forEachSelected([] (auto light, auto args) {
-		light->innerConeAngle = args.fValue;
-	}));
+	bindSlider(innerConeAngleSlider, [](const LightComponent& c) { return c.innerConeAngle; }, [](auto light, float value) {
+		light->innerConeAngle = value;
+	});
 	innerConeAngleSlider.SetEnabled(false);
 	innerConeAngleSlider.SetTooltip("Adjust the inner cone aperture for spotlight.\n(The inner cone will always be inside the outer cone)");
 	AddWidget(&innerConeAngleSlider);
 
 	volumetricBoostSlider.Create(0, 10, 0, 1000, "Volumetric boost: ");
-	volumetricBoostSlider.OnSlide(forEachSelected([] (auto light, auto args) {
-		light->volumetric_boost = args.fValue;
-	}));
+	bindSlider(volumetricBoostSlider, [](const LightComponent& c) { return c.volumetric_boost; }, [](auto light, float value) {
+		light->volumetric_boost = value;
+	});
 	volumetricBoostSlider.SetTooltip("Adjust the volumetric fog effect's strength just for this light");
 	AddWidget(&volumetricBoostSlider);
 

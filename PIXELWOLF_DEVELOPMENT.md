@@ -24,7 +24,7 @@ Use **Pixelwolf Editor** in Applications or `scripts/launch.sh` for normal editi
 
 ## Artist workspace
 
-The Artist layout opens by default. Wicked's scene tabs, file commands, Play/Stop and advanced tools remain. **Window → Classic layout** restores the combined tree and properties. Use **Window → Reset layout** to return to Artist defaults. When the screen is short, open **Assets** manually. Advanced side panels temporarily replace the hierarchy and shelf.
+The Artist layout (a15325cc) opens by default. Wicked's scene tabs, file commands, Play/Stop and advanced tools remain. **Window → Classic layout** restores the combined tree and properties. Use **Window → Reset layout** to return to Artist defaults. When the screen is short, open **Assets** manually. Advanced side panels temporarily replace the hierarchy and shelf.
 
 1. **Project** accepts a folder path or recent folder. Create project folders adds Scenes and Assets/{Models,Textures,Materials,Prefabs}. The project is a browser root. Save scenes to the desired folder explicitly. Import reads files in place. Keep external files and sidecars together.
 2. **Assets** starts with bundled Content. Search by filename, type or folder. Use **Window → Refresh assets** after external changes. Click a scene for a new tab or drag it to merge. Click a model to import or drag it onto geometry. The box marks the drop point. Empty space uses the ground plane or a point ahead of the camera. Escape cancels a drag.
@@ -40,9 +40,18 @@ Verified the installed Applications entry at 1920×1014 and the compact layout a
 
 A development version lost the Vulkan device while rendering automatic scene previews. The replacement samples model vertices without creating a render path per file.
 
-- Small OBJ, GLB, glTF and VRM files below 8 MiB get approximate geometry previews. A matching PNG overrides them. Other models and scenes without previews can show icons. Previews load one per frame with a 24-entry cache. Profile larger project scans and texture memory next.
+- Small OBJ, GLB, glTF and VRM files below 8 MiB get approximate geometry previews. A matching PNG overrides them. Other models and scenes without previews can show icons. Previews load one per frame with a 24-entry cache.
 - Prefabs target static assemblies with mesh and material dependencies. Verify nested rigs, references outside the selection and multi-root pivots before relying on them. Use trusted project folders.
-- Next test terrain brushes, light settings, close prompts and advanced panels interactively. Extend history coverage for legacy property sliders and brush gestures. The compact Surface controls record committed edits. Gameplay development stays paused.
+- Next profile large project folders and texture memory, then check multi-chunk painting during generation, texture strokes across tabs, cascade distances, weather controls, and Save/Discard on close. Gameplay development stays paused.
+
+### Undo and redo for artist tools
+
+Advanced Light (8 sliders) and Material (33 sliders) use Editor/ArtistHistory.h. Each changed drag records the original values per distinct target and updates one final value in that tab's history. Undo and redo resolve entity IDs and invoke the same setters. No change to the saved scene format. PaintToolWindow commits pending strokes on release and before tab changes, save, close checks, history actions and Play. Terrain material painting records the layer count before adding a layer.
+
+To check a build, select two lights with different intensities. Drag Intensity, undo once and check each original value. Redo, then make a second drag and undo it independently. Repeat with two materials and Roughness. In World → Paint and sculpt, use a stabilizer above one, sculpt a mesh, release and immediately undo. Paint a new terrain layer, undo and redo. Check a second tab's history and cancel closing the dirty scene.
+
+Release checks on PiHard used disposable scenes and SDL mouse events. Light intensity, material roughness, sculpting, Graphics, Camera and layout reset passed at 1280×720 and 1920×1014. Cancel kept the dirty scene open. A 25-chunk terrain test with generation paused between frames verified a new painted layer, restored layer count and pixel sum on undo, redo and tab isolation. Painting during continuous generation remains unverified. The slider tests sampled intensity and roughness. Two fast asset-drag runs missed the press. With slower injected input the 33 workspace checks passed at both sizes, including Play/Stop. The Ubuntu menu entry launched on the GTX 1660.
+
 
 ## Play and verify
 

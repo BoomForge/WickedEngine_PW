@@ -197,6 +197,7 @@ public:
 		HISTORYOP_PAINTTOOL,		// paint tool interaction
 		HISTORYOP_ADD_TO_SPLINE,	// Spline node added
 		HISTORYOP_IMPORT,
+		HISTORYOP_SLIDER,
 		HISTORYOP_NONE
 	};
 
@@ -246,7 +247,14 @@ public:
 		wi::scene::CameraComponent camera;
 		wi::scene::TransformComponent camera_transform;
 		wi::scene::TransformComponent camera_target;
-		wi::vector<wi::Archive> history;
+		// History is per tab and never persisted. A slider entry uses the same
+		// setter for a live edit, undo and redo without copying entire entities.
+		struct HistoryEntry : wi::Archive
+		{
+			using Setter = void (*)(wi::scene::Scene&, wi::ecs::Entity, float);
+			Setter setValue = nullptr;
+		};
+		wi::vector<HistoryEntry> history;
 		int historyPos = -1;
 		bool has_unsaved_changes = false;
 		bool untitled_camera_reset_once = false;

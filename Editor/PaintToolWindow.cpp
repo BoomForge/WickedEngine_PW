@@ -335,7 +335,10 @@ void PaintToolWindow::Create(EditorComponent* _editor)
 
 void PaintToolWindow::UpdateData(float dt)
 {
-	RecordHistory(INVALID_ENTITY);
+	// A released brush cannot paint any more samples. Commit immediately,
+	// even when the stabilizer still contains points from the previous stroke.
+	if (!wi::input::Down(wi::input::MOUSE_BUTTON_LEFT))
+		FinishStroke();
 
 	if (GetMode() == MODE_TEXTURE)
 	{
@@ -394,20 +397,11 @@ void PaintToolWindow::UpdateData(float dt)
 	if (editor->GetGUI().HasFocus() || wi::backlog::isActive())
 	{
 		pos = posNew;
-		strokes.clear();
+		FinishStroke();
 		return;
 	}
 
 	const bool pointer_down = wi::input::Down(wi::input::MOUSE_BUTTON_LEFT);
-	if (!pointer_down)
-	{
-		stroke_dist = FLT_MAX;
-		sculpting_normal = XMFLOAT3(0, 0, 0);
-		if (!strokes.empty())
-		{
-			strokes.pop_front();
-		}
-	}
 
 	posNew = XMFLOAT2(editor->currentMouse.x, editor->currentMouse.y);
 	float pressureNew = pressureCheckBox.GetCheck() ? editor->currentMouse.w : 1.0f;
@@ -655,8 +649,7 @@ void PaintToolWindow::UpdateData(float dt)
 
 				if (painting)
 				{
-					chunk_data.enable_blendmap_layer(terrain_material_layer);
-					uint8_t* pixels = chunk_data.blendmap_layers[terrain_material_layer].pixels.data();
+					uint8_t* pixels = nullptr;
 
 					bool rebuild = false;
 					for (size_t j = 0; j < mesh->vertex_positions.size(); ++j)
@@ -676,7 +669,13 @@ void PaintToolWindow::UpdateData(float dt)
 						const float dist = wi::math::Distance(P, CENTER);
 						if (dist <= pressure_radius)
 						{
-							RecordHistory(chunk_data.entity);
+							if (!pixels)
+							{
+								// Capture the original layer count before creating a new layer.
+								RecordHistory(chunk_data.entity);
+								chunk_data.enable_blendmap_layer(terrain_material_layer);
+								pixels = chunk_data.blendmap_layers[terrain_material_layer].pixels.data();
+							}
 							rebuild = true;
 							const float affection = amount * wi::math::SmoothStep(0, smoothness, 1 - dist / pressure_radius);
 
@@ -1485,7 +1484,7 @@ void PaintToolWindow::WriteHistoryData(Entity entity, wi::Archive& archive, Comm
 {
 	Scene& scene = editor->GetCurrentScene();
 
-	switch (GetMode())
+	switch (MODE(modeComboBox.GetSelectedUserdata()))
 	{
 	case PaintToolWindow::MODE_TEXTURE:
 	{
@@ -1626,6 +1625,14 @@ void PaintToolWindow::WriteHistoryData(Entity entity, wi::Archive& archive, Comm
 		break;
 	}
 }
+void PaintToolWindow::FinishStroke()
+{
+	strokes.clear();
+	stroke_dist = FLT_MAX;
+	sculpting_normal = XMFLOAT3(0, 0, 0);
+	RecordHistory(INVALID_ENTITY);
+}
+
 void PaintToolWindow::RecordHistory(Entity entity, CommandList cmd)
 {
 	const bool start = entity != INVALID_ENTITY;
@@ -1637,10 +1644,9 @@ void PaintToolWindow::RecordHistory(Entity entity, CommandList cmd)
 	}
 	else if(!historyStartDatas.empty() && strokes.empty())
 	{
-		currentHistory = &editor->AdvanceHistory();
-		wi::Archive& archive = *currentHistory;
+		wi::Archive& archive = editor->AdvanceHistory();
 		archive << EditorComponent::HISTORYOP_PAINTTOOL;
-		archive << (uint32_t)GetMode();
+		archive << (uint32_t)modeComboBox.GetSelectedUserdata();
 		archive << historyStartDatas.size();
 		for (auto& x : historyStartDatas)
 		{

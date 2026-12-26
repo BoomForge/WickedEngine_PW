@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "ArtistHistory.h"
 #include "MaterialWindow.h"
 
 using namespace wi::graphics;
@@ -38,9 +39,8 @@ void AddTexturePropertiesString(const wi::graphics::TextureDesc& desc, std::stri
 	str += "\nMemory: " + wi::helper::GetMemorySizeText(ComputeTextureMemorySizeInBytes(desc));
 }
 
-MaterialComponent* get_material(Scene& scene, PickResult x)
+static Entity selectedMaterial(Scene& scene, const PickResult& x)
 {
-	MaterialComponent* material = nullptr;
 	if (x.subsetIndex >= 0)
 	{
 		// Material could be selected indirectly as part of selected subset:
@@ -51,16 +51,18 @@ MaterialComponent* get_material(Scene& scene, PickResult x)
 			if (mesh != nullptr && x.subsetIndex < (int)mesh->subsets.size())
 			{
 				Entity materialID = mesh->subsets[x.subsetIndex].materialID;
-				material = scene.materials.GetComponent(materialID);
+				if (scene.materials.Contains(materialID))
+					return materialID;
 			}
 		}
 	}
-	if (material == nullptr)
-	{
-		material = scene.materials.GetComponent(x.entity);
-	}
-	return material;
-};
+	return x.entity;
+}
+
+MaterialComponent* get_material(Scene& scene, const PickResult& x)
+{
+	return scene.materials.GetComponent(selectedMaterial(scene, x));
+}
 
 void ResetTexAnim(MaterialComponent* material)
 {
@@ -97,6 +99,10 @@ void MaterialWindow::Create(EditorComponent* _editor)
 	float step = hei + 2;
 	float x = 150, y = 0;
 	float wid = 130;
+
+	auto bindSlider = pixelwolf::MakeSliderBinder(*editor,
+		selectedMaterial,
+		[](Scene& scene, Entity id) { return scene.materials.GetComponent(id); });
 
 	auto forEachSelected = [this] (auto func) {
 		return [=] (auto args) {
@@ -552,126 +558,126 @@ void MaterialWindow::Create(EditorComponent* _editor)
 	normalMapSlider.SetTooltip("How much the normal map should distort the face normals (bumpiness).");
 	normalMapSlider.SetSize(XMFLOAT2(wid, hei));
 	normalMapSlider.SetPos(XMFLOAT2(x, y += step));
-	normalMapSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetNormalMapStrength(args.fValue);
-	}));
+	bindSlider(normalMapSlider, [](const MaterialComponent& c) { return c.normalMapStrength; }, [](auto material, float value) {
+		material->SetNormalMapStrength(value);
+	});
 	AddWidget(&normalMapSlider);
 
 	roughnessSlider.Create(0, 1, 0.5f, 1000, "Roughness: ");
 	roughnessSlider.SetTooltip("Adjust the surface roughness. Rough surfaces are less shiny, more matte.");
 	roughnessSlider.SetSize(XMFLOAT2(wid, hei));
 	roughnessSlider.SetPos(XMFLOAT2(x, y += step));
-	roughnessSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetRoughness(args.fValue);
-	}));
+	bindSlider(roughnessSlider, [](const MaterialComponent& c) { return c.roughness; }, [](auto material, float value) {
+		material->SetRoughness(value);
+	});
 	AddWidget(&roughnessSlider);
 
 	reflectanceSlider.Create(0, 1, 0.5f, 1000, "Reflectance: ");
 	reflectanceSlider.SetTooltip("Adjust the surface [non-metal] reflectivity (also called specularFactor).\nNote: this is not available in specular-glossiness workflow");
 	reflectanceSlider.SetSize(XMFLOAT2(wid, hei));
 	reflectanceSlider.SetPos(XMFLOAT2(x, y += step));
-	reflectanceSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetReflectance(args.fValue);
-	}));
+	bindSlider(reflectanceSlider, [](const MaterialComponent& c) { return c.reflectance; }, [](auto material, float value) {
+		material->SetReflectance(value);
+	});
 	AddWidget(&reflectanceSlider);
 
 	metalnessSlider.Create(0, 1, 0.0f, 1000, "Metalness: ");
 	metalnessSlider.SetTooltip("The more metal-like the surface is, the more the its color will contribute to the reflection color.\nNote: this is not available in specular-glossiness workflow");
 	metalnessSlider.SetSize(XMFLOAT2(wid, hei));
 	metalnessSlider.SetPos(XMFLOAT2(x, y += step));
-	metalnessSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetMetalness(args.fValue);
-	}));
+	bindSlider(metalnessSlider, [](const MaterialComponent& c) { return c.metalness; }, [](auto material, float value) {
+		material->SetMetalness(value);
+	});
 	AddWidget(&metalnessSlider);
 
 	alphaRefSlider.Create(0, 1, 1.0f, 1000, "AlphaRef: ");
 	alphaRefSlider.SetTooltip("Adjust the alpha cutoff threshold. Alpha cutout can affect performance");
 	alphaRefSlider.SetSize(XMFLOAT2(wid, hei));
 	alphaRefSlider.SetPos(XMFLOAT2(x, y += step));
-	alphaRefSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetAlphaRef(args.fValue);
-	}));
+	bindSlider(alphaRefSlider, [](const MaterialComponent& c) { return c.alphaRef; }, [](auto material, float value) {
+		material->SetAlphaRef(value);
+	});
 	AddWidget(&alphaRefSlider);
 
 	emissiveSlider.Create(0, 10, 0.0f, 1000, "Emissive: ");
 	emissiveSlider.SetTooltip("Adjust the light emission of the surface. The color of the light emitted is that of the color of the material.");
 	emissiveSlider.SetSize(XMFLOAT2(wid, hei));
 	emissiveSlider.SetPos(XMFLOAT2(x, y += step));
-	emissiveSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetEmissiveStrength(args.fValue);
-	}));
+	bindSlider(emissiveSlider, [](const MaterialComponent& c) { return c.emissiveColor.w; }, [](auto material, float value) {
+		material->SetEmissiveStrength(value);
+	});
 	AddWidget(&emissiveSlider);
 
 	saturationSlider.Create(0, 2, 1, 1000, "Saturation: ");
 	saturationSlider.SetTooltip("Adjust the saturation of the material.");
 	saturationSlider.SetSize(XMFLOAT2(wid, hei));
 	saturationSlider.SetPos(XMFLOAT2(x, y += step));
-	saturationSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetSaturation(args.fValue);
-	}));
+	bindSlider(saturationSlider, [](const MaterialComponent& c) { return c.saturation; }, [](auto material, float value) {
+		material->SetSaturation(value);
+	});
 	AddWidget(&saturationSlider);
 
 	cloakSlider.Create(0, 1.0f, 0.02f, 1000, "Cloak: ");
 	cloakSlider.SetTooltip("The cloak effect is a combination of transmission, refraction and roughness, without color tinging.");
 	cloakSlider.SetSize(XMFLOAT2(wid, hei));
 	cloakSlider.SetPos(XMFLOAT2(x, y += step));
-	cloakSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetCloakAmount(args.fValue);
-	}));
+	bindSlider(cloakSlider, [](const MaterialComponent& c) { return c.cloak; }, [](auto material, float value) {
+		material->SetCloakAmount(value);
+	});
 	AddWidget(&cloakSlider);
 
 	chromaticAberrationSlider.Create(0, 10.0f, 0, 1000, "Chromatic aberration: ");
 	chromaticAberrationSlider.SetTooltip("Separation of RGB colors inside transmissive material.");
 	chromaticAberrationSlider.SetSize(XMFLOAT2(wid, hei));
 	chromaticAberrationSlider.SetPos(XMFLOAT2(x, y += step));
-	chromaticAberrationSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetChromaticAberrationAmount(args.fValue);
-	}));
+	bindSlider(chromaticAberrationSlider, [](const MaterialComponent& c) { return c.chromatic_aberration; }, [](auto material, float value) {
+		material->SetChromaticAberrationAmount(value);
+	});
 	AddWidget(&chromaticAberrationSlider);
 
 	transmissionSlider.Create(0, 1.0f, 0.02f, 1000, "Transmission: ");
 	transmissionSlider.SetTooltip("Adjust the transmissiveness. More transmissiveness means more diffuse light is transmitted instead of absorbed.");
 	transmissionSlider.SetSize(XMFLOAT2(wid, hei));
 	transmissionSlider.SetPos(XMFLOAT2(x, y += step));
-	transmissionSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetTransmissionAmount(args.fValue);
-	}));
+	bindSlider(transmissionSlider, [](const MaterialComponent& c) { return c.transmission; }, [](auto material, float value) {
+		material->SetTransmissionAmount(value);
+	});
 	AddWidget(&transmissionSlider);
 
 	refractionSlider.Create(0, 1, 0, 1000, "Refraction: ");
 	refractionSlider.SetTooltip("Adjust the refraction amount for transmissive materials.");
 	refractionSlider.SetSize(XMFLOAT2(wid, hei));
 	refractionSlider.SetPos(XMFLOAT2(x, y += step));
-	refractionSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetRefractionAmount(args.fValue);
-	}));
+	bindSlider(refractionSlider, [](const MaterialComponent& c) { return c.refraction; }, [](auto material, float value) {
+		material->SetRefractionAmount(value);
+	});
 	AddWidget(&refractionSlider);
 
 	pomSlider.Create(0, 1.0f, 0.0f, 1000, "Par Occl Mapping: ");
 	pomSlider.SetTooltip("[Parallax Occlusion Mapping] Adjust how much the bump map should modulate the surface parallax effect. \nOnly works with PBR + Parallax shader.");
 	pomSlider.SetSize(XMFLOAT2(wid, hei));
 	pomSlider.SetPos(XMFLOAT2(x, y += step));
-	pomSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetParallaxOcclusionMapping(args.fValue);
-	}));
+	bindSlider(pomSlider, [](const MaterialComponent& c) { return c.parallaxOcclusionMapping; }, [](auto material, float value) {
+		material->SetParallaxOcclusionMapping(value);
+	});
 	AddWidget(&pomSlider);
 
 	anisotropyStrengthSlider.Create(0, 1.0f, 0.0f, 1000, "Anisotropy Strength: ");
 	anisotropyStrengthSlider.SetTooltip("Adjust anisotropy specular effect's strength. \nOnly works with PBR + Anisotropic shader.");
 	anisotropyStrengthSlider.SetSize(XMFLOAT2(wid, hei));
 	anisotropyStrengthSlider.SetPos(XMFLOAT2(x, y += step));
-	anisotropyStrengthSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->anisotropy_strength = args.fValue;
-	}));
+	bindSlider(anisotropyStrengthSlider, [](const MaterialComponent& c) { return c.anisotropy_strength; }, [](auto material, float value) {
+		material->anisotropy_strength = value;
+	});
 	AddWidget(&anisotropyStrengthSlider);
 
 	anisotropyRotationSlider.Create(0, 360, 0.0f, 360, "Anisotropy Rot: ");
 	anisotropyRotationSlider.SetTooltip("Adjust anisotropy specular effect's rotation. \nOnly works with PBR + Anisotropic shader.");
 	anisotropyRotationSlider.SetSize(XMFLOAT2(wid, hei));
 	anisotropyRotationSlider.SetPos(XMFLOAT2(x, y += step));
-	anisotropyRotationSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->anisotropy_rotation = wi::math::DegreesToRadians(args.fValue);
-	}));
+	bindSlider(anisotropyRotationSlider, [](const MaterialComponent& c) { return wi::math::RadiansToDegrees(c.anisotropy_rotation); }, [](auto material, float value) {
+		material->anisotropy_rotation = wi::math::DegreesToRadians(value);
+	});
 	AddWidget(&anisotropyRotationSlider);
 
 
@@ -679,68 +685,68 @@ void MaterialWindow::Create(EditorComponent* _editor)
 	displacementMappingSlider.SetTooltip("Adjust how much the bump map should modulate the geometry when using tessellation.");
 	displacementMappingSlider.SetSize(XMFLOAT2(wid, hei));
 	displacementMappingSlider.SetPos(XMFLOAT2(x, y += step));
-	displacementMappingSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetDisplacementMapping(args.fValue);
-	}));
+	bindSlider(displacementMappingSlider, [](const MaterialComponent& c) { return c.displacementMapping; }, [](auto material, float value) {
+		material->SetDisplacementMapping(value);
+	});
 	AddWidget(&displacementMappingSlider);
 
 	subsurfaceScatteringSlider.Create(0, 2, 0.0f, 1000, "Subsurface Scattering: ");
 	subsurfaceScatteringSlider.SetTooltip("Subsurface scattering amount. \nYou can also adjust the subsurface color by selecting it in the color picker");
 	subsurfaceScatteringSlider.SetSize(XMFLOAT2(wid, hei));
 	subsurfaceScatteringSlider.SetPos(XMFLOAT2(x, y += step));
-	subsurfaceScatteringSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetSubsurfaceScatteringAmount(args.fValue);
-	}));
+	bindSlider(subsurfaceScatteringSlider, [](const MaterialComponent& c) { return c.subsurfaceScattering.w; }, [](auto material, float value) {
+		material->SetSubsurfaceScatteringAmount(value);
+	});
 	AddWidget(&subsurfaceScatteringSlider);
 
 	texAnimFrameRateSlider.Create(0, 60, 0, 60, "Texcoord anim FPS: ");
 	texAnimFrameRateSlider.SetTooltip("Adjust the texture animation frame rate (frames per second). Any value above 0 will make the material dynamic.");
 	texAnimFrameRateSlider.SetSize(XMFLOAT2(wid, hei));
 	texAnimFrameRateSlider.SetPos(XMFLOAT2(x, y += step));
-	texAnimFrameRateSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->texAnimFrameRate = args.fValue;
+	bindSlider(texAnimFrameRateSlider, [](const MaterialComponent& c) { return c.texAnimFrameRate; }, [](auto material, float value) {
+		material->texAnimFrameRate = value;
 		ResetTexAnim(material);
-	}));
+	});
 	AddWidget(&texAnimFrameRateSlider);
 
 	texAnimDirectionSliderU.Create(-0.05f, 0.05f, 0, 1000, "Texcoord anim U: ");
 	texAnimDirectionSliderU.SetTooltip("Adjust the texture animation speed along the U direction in texture space.");
 	texAnimDirectionSliderU.SetSize(XMFLOAT2(wid, hei));
 	texAnimDirectionSliderU.SetPos(XMFLOAT2(x, y += step));
-	texAnimDirectionSliderU.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->texAnimDirection.x = args.fValue;
+	bindSlider(texAnimDirectionSliderU, [](const MaterialComponent& c) { return c.texAnimDirection.x; }, [](auto material, float value) {
+		material->texAnimDirection.x = value;
 		ResetTexAnim(material);
-	}));
+	});
 	AddWidget(&texAnimDirectionSliderU);
 
 	texAnimDirectionSliderV.Create(-0.05f, 0.05f, 0, 1000, "Texcoord anim V: ");
 	texAnimDirectionSliderV.SetTooltip("Adjust the texture animation speed along the V direction in texture space.");
 	texAnimDirectionSliderV.SetSize(XMFLOAT2(wid, hei));
 	texAnimDirectionSliderV.SetPos(XMFLOAT2(x, y += step));
-	texAnimDirectionSliderV.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->texAnimDirection.y = args.fValue;
+	bindSlider(texAnimDirectionSliderV, [](const MaterialComponent& c) { return c.texAnimDirection.y; }, [](auto material, float value) {
+		material->texAnimDirection.y = value;
 		ResetTexAnim(material);
-	}));
+	});
 	AddWidget(&texAnimDirectionSliderV);
 
 	texMulSliderX.Create(0.01f, 10.0f, 0, 1000, "Texture TileSize X: ");
 	texMulSliderX.SetTooltip("Adjust the texture mapping size.");
 	texMulSliderX.SetSize(XMFLOAT2(wid, hei));
 	texMulSliderX.SetPos(XMFLOAT2(x, y += step));
-	texMulSliderX.OnSlide(forEachSelected([] (auto material, auto args) {
+	bindSlider(texMulSliderX, [](const MaterialComponent& c) { return c.texMulAdd.x; }, [](auto material, float value) {
 		material->SetDirty();
-			material->texMulAdd.x = args.fValue;
-	}));
+		material->texMulAdd.x = value;
+	});
 	AddWidget(&texMulSliderX);
 
 	texMulSliderY.Create(0.01f, 10.0f, 0, 1000, "Texture TileSize Y: ");
 	texMulSliderY.SetTooltip("Adjust the texture mapping size.");
 	texMulSliderY.SetSize(XMFLOAT2(wid, hei));
 	texMulSliderY.SetPos(XMFLOAT2(x, y += step));
-	texMulSliderY.OnSlide(forEachSelected([] (auto material, auto args) {
+	bindSlider(texMulSliderY, [](const MaterialComponent& c) { return c.texMulAdd.y; }, [](auto material, float value) {
 		material->SetDirty();
-			material->texMulAdd.y = args.fValue;
-	}));
+		material->texMulAdd.y = value;
+	});
 	AddWidget(&texMulSliderY);
 
 
@@ -748,95 +754,95 @@ void MaterialWindow::Create(EditorComponent* _editor)
 	sheenRoughnessSlider.SetTooltip("This affects roughness of sheen layer for cloth shading.");
 	sheenRoughnessSlider.SetSize(XMFLOAT2(wid, hei));
 	sheenRoughnessSlider.SetPos(XMFLOAT2(x, y += step));
-	sheenRoughnessSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetSheenRoughness(args.fValue);
-	}));
+	bindSlider(sheenRoughnessSlider, [](const MaterialComponent& c) { return c.sheenRoughness; }, [](auto material, float value) {
+		material->SetSheenRoughness(value);
+	});
 	AddWidget(&sheenRoughnessSlider);
 
 	clearcoatSlider.Create(0, 1, 0, 1000, "Clearcoat: ");
 	clearcoatSlider.SetTooltip("This affects clearcoat layer blending.");
 	clearcoatSlider.SetSize(XMFLOAT2(wid, hei));
 	clearcoatSlider.SetPos(XMFLOAT2(x, y += step));
-	clearcoatSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetClearcoatFactor(args.fValue);
-	}));
+	bindSlider(clearcoatSlider, [](const MaterialComponent& c) { return c.clearcoat; }, [](auto material, float value) {
+		material->SetClearcoatFactor(value);
+	});
 	AddWidget(&clearcoatSlider);
 
 	clearcoatRoughnessSlider.Create(0, 1, 0, 1000, "Clearcoat Roughness: ");
 	clearcoatRoughnessSlider.SetTooltip("This affects roughness of clear coat layer.");
 	clearcoatRoughnessSlider.SetSize(XMFLOAT2(wid, hei));
 	clearcoatRoughnessSlider.SetPos(XMFLOAT2(x, y += step));
-	clearcoatRoughnessSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetClearcoatRoughness(args.fValue);
-	}));
+	bindSlider(clearcoatRoughnessSlider, [](const MaterialComponent& c) { return c.clearcoatRoughness; }, [](auto material, float value) {
+		material->SetClearcoatRoughness(value);
+	});
 	AddWidget(&clearcoatRoughnessSlider);
 
 	blendTerrainSlider.Create(0, 2, 0, 1000, "Blend with terrain: ");
 	blendTerrainSlider.SetTooltip("Blend with terrain height.");
 	blendTerrainSlider.SetSize(XMFLOAT2(wid, hei));
 	blendTerrainSlider.SetPos(XMFLOAT2(x, y += step));
-	blendTerrainSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetBlendWithTerrainHeight(args.fValue);
-	}));
+	bindSlider(blendTerrainSlider, [](const MaterialComponent& c) { return c.blend_with_terrain_height; }, [](auto material, float value) {
+		material->SetBlendWithTerrainHeight(value);
+	});
 	AddWidget(&blendTerrainSlider);
 
 	meshblendSlider.Create(0, 2, 0, 1000, "Mesh Blend: ");
 	meshblendSlider.SetTooltip("Screen space Mesh Blend post process distance falloff.");
 	meshblendSlider.SetSize(XMFLOAT2(wid, hei));
 	meshblendSlider.SetPos(XMFLOAT2(x, y += step));
-	meshblendSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetMeshBlend(args.fValue);
-	}));
+	bindSlider(meshblendSlider, [](const MaterialComponent& c) { return c.mesh_blend; }, [](auto material, float value) {
+		material->SetMeshBlend(value);
+	});
 	AddWidget(&meshblendSlider);
 
 	interiorScaleXSlider.Create(1, 10, 1, 1000, "Interior Scale X: ");
 	interiorScaleXSlider.SetTooltip("Set the cubemap scale for the interior mapping (if material uses interior mapping shader)");
-	interiorScaleXSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetInteriorMappingScale(XMFLOAT3(args.fValue, material->interiorMappingScale.y, material->interiorMappingScale.z));
-	}));
+	bindSlider(interiorScaleXSlider, [](const MaterialComponent& c) { return c.interiorMappingScale.x; }, [](auto material, float value) {
+		material->SetInteriorMappingScale(XMFLOAT3(value, material->interiorMappingScale.y, material->interiorMappingScale.z));
+	});
 	AddWidget(&interiorScaleXSlider);
 
 	interiorScaleYSlider.Create(1, 10, 1, 1000, "Interior Scale Y: ");
 	interiorScaleYSlider.SetTooltip("Set the cubemap scale for the interior mapping (if material uses interior mapping shader)");
-	interiorScaleYSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetInteriorMappingScale(XMFLOAT3(material->interiorMappingScale.x, args.fValue, material->interiorMappingScale.z));
-	}));
+	bindSlider(interiorScaleYSlider, [](const MaterialComponent& c) { return c.interiorMappingScale.y; }, [](auto material, float value) {
+		material->SetInteriorMappingScale(XMFLOAT3(material->interiorMappingScale.x, value, material->interiorMappingScale.z));
+	});
 	AddWidget(&interiorScaleYSlider);
 
 	interiorScaleZSlider.Create(1, 10, 1, 1000, "Interior Scale Z: ");
 	interiorScaleZSlider.SetTooltip("Set the cubemap scale for the interior mapping (if material uses interior mapping shader)");
-	interiorScaleZSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetInteriorMappingScale(XMFLOAT3(material->interiorMappingScale.x, material->interiorMappingScale.y, args.fValue));
-	}));
+	bindSlider(interiorScaleZSlider, [](const MaterialComponent& c) { return c.interiorMappingScale.z; }, [](auto material, float value) {
+		material->SetInteriorMappingScale(XMFLOAT3(material->interiorMappingScale.x, material->interiorMappingScale.y, value));
+	});
 	AddWidget(&interiorScaleZSlider);
 
 	interiorOffsetXSlider.Create(-10, 10, 0, 2000, "Interior Offset X: ");
 	interiorOffsetXSlider.SetTooltip("Set the cubemap offset for the interior mapping (if material uses interior mapping shader)");
-	interiorOffsetXSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetInteriorMappingOffset(XMFLOAT3(args.fValue, material->interiorMappingOffset.y, material->interiorMappingOffset.z));
-	}));
+	bindSlider(interiorOffsetXSlider, [](const MaterialComponent& c) { return c.interiorMappingOffset.x; }, [](auto material, float value) {
+		material->SetInteriorMappingOffset(XMFLOAT3(value, material->interiorMappingOffset.y, material->interiorMappingOffset.z));
+	});
 	AddWidget(&interiorOffsetXSlider);
 
 	interiorOffsetYSlider.Create(-10, 10, 0, 2000, "Interior Offset Y: ");
 	interiorOffsetYSlider.SetTooltip("Set the cubemap offset for the interior mapping (if material uses interior mapping shader)");
-	interiorOffsetYSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetInteriorMappingOffset(XMFLOAT3(material->interiorMappingOffset.x, args.fValue, material->interiorMappingOffset.z));
-	}));
+	bindSlider(interiorOffsetYSlider, [](const MaterialComponent& c) { return c.interiorMappingOffset.y; }, [](auto material, float value) {
+		material->SetInteriorMappingOffset(XMFLOAT3(material->interiorMappingOffset.x, value, material->interiorMappingOffset.z));
+	});
 	AddWidget(&interiorOffsetYSlider);
 
 	interiorOffsetZSlider.Create(-10, 10, 0, 2000, "Interior Offset Z: ");
 	interiorOffsetZSlider.SetTooltip("Set the cubemap offset for the interior mapping (if material uses interior mapping shader)");
-	interiorOffsetZSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		material->SetInteriorMappingOffset(XMFLOAT3(material->interiorMappingOffset.x, material->interiorMappingOffset.y, args.fValue));
-	}));
+	bindSlider(interiorOffsetZSlider, [](const MaterialComponent& c) { return c.interiorMappingOffset.z; }, [](auto material, float value) {
+		material->SetInteriorMappingOffset(XMFLOAT3(material->interiorMappingOffset.x, material->interiorMappingOffset.y, value));
+	});
 	AddWidget(&interiorOffsetZSlider);
 
 	interiorRotationSlider.Create(0, 360, 0, 360, "Interior Rotation: ");
 	interiorRotationSlider.SetTooltip("Set the cubemap horizontal rotation for the interior mapping (if material uses interior mapping shader)");
-	interiorRotationSlider.OnSlide(forEachSelected([] (auto material, auto args) {
-		float radians = wi::math::DegreesToRadians(args.fValue);
+	bindSlider(interiorRotationSlider, [](const MaterialComponent& c) { return wi::math::RadiansToDegrees(c.interiorMappingRotation); }, [](auto material, float value) {
+		float radians = wi::math::DegreesToRadians(value);
 		material->SetInteriorMappingRotation(radians);
-	}));
+	});
 	AddWidget(&interiorRotationSlider);
 
 

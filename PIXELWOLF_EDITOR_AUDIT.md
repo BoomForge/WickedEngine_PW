@@ -23,7 +23,7 @@ These observations come from the editor source and the v0.1 desktop checks. The 
 
 On PiHard a disposable Vulkan harness called EditorComponent::Open with an absolute .wiscene path in an unsaved test room. Object count went from 7 to 14. The tab adopted the imported path, cleared its unsaved flag and retained history position -1. CheckUnsavedChanges skips the prompt when that flag is clear. Closing can lose changes and Save can target the source file. No user files were edited. The fix keeps the destination path, marks the tab dirty and adds a single import history entry.
 
-One initial harness run using a bare relative filename aborted during load with a null-string exception. The absolute-path run completed. The new path handling passed the relative-path regression. The direct material roughness and mesh assignment callbacks also warrant runtime undo tests.
+One initial harness run using a bare relative filename aborted during load with a null-string exception. The absolute-path run completed. The new path handling passed the relative-path regression. The advanced roughness slider now passed multi-selection undo and redo. Legacy mesh assignment still warrants a separate test.
 
 ## Approved layout reference
 

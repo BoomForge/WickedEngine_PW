@@ -5411,6 +5411,7 @@ wi::Archive& EditorComponent::AdvanceHistory(EditorScene& editorscene, bool scen
 }
 void EditorComponent::ConsumeHistoryOperation(bool undo)
 {
+	paintToolWnd.FinishStroke();
 	EditorScene& editorscene = GetCurrentEditorScene();
 
 	if ((undo && editorscene.historyPos >= 0) || (!undo && editorscene.historyPos < (int)editorscene.history.size() - 1))
@@ -5684,6 +5685,17 @@ void EditorComponent::ConsumeHistoryOperation(bool undo)
 				wi::jobsystem::Wait(seri.ctx);
 				scene.Merge(restored);
 			}
+			break;
+		}
+		case HISTORYOP_SLIDER:
+		{
+			auto setValue = editorscene.history[editorscene.historyPos].setValue;
+			wi::vector<Entity> targets;
+			wi::vector<float> before;
+			float after;
+			archive >> targets >> before >> after;
+			for (size_t i = 0; i < targets.size(); ++i)
+				setValue(scene, targets[i], undo ? before[i] : after);
 			break;
 		}
 		case HISTORYOP_PAINTTOOL:
@@ -6014,6 +6026,7 @@ void EditorComponent::Open(std::string filename, const XMFLOAT3* drop, bool merg
 }
 void EditorComponent::Save(const std::string& filename)
 {
+	paintToolWnd.FinishStroke();
 	StopInteractions();
 	struct SetAndClearFlagOnExit {
 		bool& flag;
@@ -7003,6 +7016,7 @@ void EditorComponent::StopInteractions()
 
 void EditorComponent::SetCurrentScene(int index)
 {
+	paintToolWnd.FinishStroke();
 	StopInteractions();
 	current_scene = index;
 	this->renderPath->scene = &scenes[current_scene].get()->scene;
@@ -7167,6 +7181,7 @@ EditorComponent::EditorScene& EditorComponent::GetOrCreateEditorSceneForLoading(
 
 bool EditorComponent::CheckUnsavedChanges(int scene_index)
 {
+	paintToolWnd.FinishStroke();
 	if (scene_index < 0)
 		scene_index = current_scene;
 

@@ -22,6 +22,7 @@ void EditorComponent::BeginPlay()
 	playRequested = false;
 	if (session || wi::jobsystem::IsBusy(loadmodel_workload))
 		return;
+	paintToolWnd.FinishStroke();
 	StopInteractions();
 	session = std::make_unique<pixelwolf::Session>();
 	session->Start(GetCurrentScene(), GetCurrentEditorScene().camera);

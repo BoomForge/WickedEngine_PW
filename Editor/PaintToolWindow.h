@@ -99,7 +99,7 @@ public:
 	float vertex_paint_radius = 0.1f;
 	float terrain_paint_radius = 5;
 
-	wi::Archive* currentHistory = nullptr;
+	void FinishStroke();
 	void WriteHistoryData(wi::ecs::Entity entity, wi::Archive& archive, wi::graphics::CommandList cmd = wi::graphics::CommandList());
 	void RecordHistory(wi::ecs::Entity entity, wi::graphics::CommandList cmd = wi::graphics::CommandList());
 	void ConsumeHistoryOperation(wi::Archive& archive, bool undo);
