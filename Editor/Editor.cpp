@@ -677,6 +677,15 @@ void EditorComponent::Load()
 		});
 	topmenuWnd.AddWidget(&newSceneButton);
 
+	auto openTestRoom = [this]() {
+		wi::eventhandler::Subscribe_Once(wi::eventhandler::EVENT_THREAD_SAFE_POINT,
+			[this](uint64_t) { NewScene(); CreateTestRoom(); });
+	};
+	testRoomButton.Create("Pixelwolf Test Room");
+	testRoomButton.SetTooltip("Open a new scene with a first-person player selected. Click Play to walk around.");
+	testRoomButton.OnClick([openTestRoom](wi::gui::EventArgs) { openTestRoom(); });
+	topmenuWnd.AddWidget(&testRoomButton);
+
 	enum NEW_THING
 	{
 		NEW_TEST_ROOM,
@@ -746,12 +755,11 @@ void EditorComponent::Load()
 	newEntityCombo.AddItem("Metadata " ICON_METADATA, NEW_METADATA);
 	newEntityCombo.AddItem("Constraint " ICON_CONSTRAINT, NEW_CONSTRAINT);
 	newEntityCombo.AddItem("Spline " ICON_SPLINE, NEW_SPLINE);
-	newEntityCombo.OnSelect([this](wi::gui::EventArgs args) {
+	newEntityCombo.OnSelect([this, openTestRoom](wi::gui::EventArgs args) {
 		newEntityCombo.SetSelectedWithoutCallback(-1);
 		if (args.userdata == NEW_TEST_ROOM)
 		{
-			wi::eventhandler::Subscribe_Once(wi::eventhandler::EVENT_THREAD_SAFE_POINT,
-				[this](uint64_t) { NewScene(); CreateTestRoom(); });
+			openTestRoom();
 			return;
 		}
 		const EditorComponent::EditorScene& editorscene = GetCurrentEditorScene();
@@ -1106,7 +1114,7 @@ void EditorComponent::Load()
 	});
 	GetGUI().AddWidget(&navtestButton);
 
-	playButton.Create(ICON_PLAY);
+	playButton.Create(ICON_PLAY " Play");
 	playButton.font.params.shadowColor = wi::Color::Transparent();
 	playButton.SetShadowRadius(2);
 	playButton.SetLocalizationEnabled(wi::gui::LocalizationEnabled::Tooltip);
@@ -6582,8 +6590,8 @@ void EditorComponent::UpdateDynamicWidgets()
 	projectCreatorButton.SetSize(XMFLOAT2(wid_idle * 0.75f, hei));
 	projectCreatorButton.SetPos(XMFLOAT2(static_pos - stopButton.GetSize().x - 20, y));
 	stopButton.SetSize(XMFLOAT2(wid_idle * 0.75f, hei));
-	stopButton.SetPos(XMFLOAT2(projectCreatorButton.GetPos().x - playButton.GetSize().x - padding, y));
-	playButton.SetSize(XMFLOAT2(wid_idle * 0.75f, hei));
+	stopButton.SetPos(XMFLOAT2(projectCreatorButton.GetPos().x - stopButton.GetSize().x - padding, y));
+	playButton.SetSize(XMFLOAT2(76, hei));
 	playButton.SetPos(XMFLOAT2(stopButton.GetPos().x - playButton.GetSize().x - padding, y));
 
 	float ofs = 0;
@@ -6607,6 +6615,12 @@ void EditorComponent::UpdateDynamicWidgets()
 	newSceneButton.SetShadowRadius(0);
 	newSceneButton.SetSize(XMFLOAT2(hei, hei));
 	newSceneButton.SetPos(XMFLOAT2(ofs, mid - hei * 0.5f));
+
+	// Keep the viewport menu available when many tabs leave no toolbar space.
+	const float roomX = ofs + hei + 12;
+	testRoomButton.SetSize(XMFLOAT2(180, hei));
+	testRoomButton.SetPos(XMFLOAT2(roomX, mid - hei * 0.5f));
+	testRoomButton.SetVisible(roomX + testRoomButton.GetSize().x + padding < playButton.GetPos().x);
 
 	hei = 24;
 	padding = 8;

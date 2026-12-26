@@ -28,6 +28,7 @@ public:
 	void CreateTestRoom();
 
 	wi::gui::Button newSceneButton;
+	wi::gui::Button testRoomButton;
 
 	wi::gui::ComboBox newEntityCombo;
 

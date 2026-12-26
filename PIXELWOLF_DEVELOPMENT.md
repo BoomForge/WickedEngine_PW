@@ -18,7 +18,7 @@ Use **Pixelwolf Editor** in Applications or `scripts/launch.sh` for normal editi
 
 ## Play and verify
 
-1. Use the large **+** in the viewport and choose **Test room (new tab)**, or launch with `pixelwolf-room`. The generated room has a floor, four walls, a pillar, an orange barrier, a point light and a selected spawn. Save as a normal .wiscene.
+1. Click **Pixelwolf Test Room** beside the scene tabs. This opens a new tab and leaves the current scene intact. If space is tight, use the large viewport **+** and choose **Test room (new tab)**. You can also launch with `pixelwolf-room`. The generated room has a floor, four walls, a pillar, an orange barrier, a point light and a selected spawn. Save as a normal .wiscene.
 2. Select **Player spawn**. The inspector shows Enabled, speed (4 m/s), sensitivity (0.0025 radians per mouse count) and height (1.8 m). Use the panel X to remove it and **Add component → First-person player** to add it again. Check undo and redo. Replace speed with 6, press Enter, save and reopen in an empty tab.
 3. Click **Play**. Check that you fall onto the floor, look around with the mouse, walk with WASD, stop at the barrier and can walk around it. Hold Tab to pause, release the mouse and click **Stop**. Escape also stops. Repeat and check the original camera, selection, transform, settings and mouse state.
 4. For other scenes use a transform at foot level, facing local +Z. Enable **Object → Navmesh** on walkable and blocking meshes or use Wicked CPU colliders. Ordinary unmarked render meshes do not block the controller.
