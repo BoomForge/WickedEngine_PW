@@ -1,5 +1,7 @@
 # Pixelwolf Editor
 
+Gameplay development is paused until explicit instruction. Preserve v0.1. Read PIXELWOLF_EDITOR_AUDIT.md and obtain layout approval before substantial interface changes. Keep the engine core unchanged during this work.
+
 - Work in this checkout on `pixelwolf-editor`, tracking `origin/pixelwolf-editor`. Check status, remotes and existing changes first. Keep master clean. No force pushes, destructive resets or automatic upstream merges. Commit and push tested milestones. Preserve attribution and licences. Never stage private assets, secrets, caches or build products.
 - Extend Wicked's editor with native GUI and existing rendering, ECS, input, character, scripting, physics and asset systems. Investigate existing functionality first. Keep game data reusable, editor logic separate and engine changes minimal. Document any unavoidable core change. Preserve old scenes, editing tools and native Linux Vulkan support.
 - Read PIXELWOLF_DEVELOPMENT.md before changes. Keep both documents current. Stay within the requested milestone.

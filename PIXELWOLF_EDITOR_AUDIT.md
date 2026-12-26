@@ -1,0 +1,63 @@
+# Pixelwolf artist workflow audit
+
+26 December 2026 · Reviewed f5d52e80 · Proposal awaiting approval
+
+The first goal is to let an artist find a model, place it, change its surface, light the scene, save and reopen it without losing work. Preserve the native Wicked editor, advanced tools, all v0.1 gameplay and existing scene formats. Gameplay development is paused.
+
+## Current workflow
+
+These observations come from the editor source and the v0.1 desktop checks. The merge test below is separate. Proposed controls have not been built.
+
+| Task | Available today | Friction and suggested change |
+|---|---|---|
+| Start and organise | Scene tabs, recent files, searchable entity tree, component filters, sorting and a test room. Project Creator prepares an executable, Lua startup and branding. | A blank viewport gives little guidance. The hierarchy and properties compete for vertical space. Add a working folder, recent projects and a clear New Scene action. Keep Project Creator available separately. |
+| Find an asset | Content Browser sorts recent files, folders and bundled content. It reads embedded scene thumbnails and folder thumbnail.png files. | It closes after choosing an item. Left-click merges, right-click opens a tab. No project-wide asset search or consistent individual model previews. Keep the browser open with folder, type and text filters. |
+| Import and place | Open and desktop drops route to existing importers including glTF/GLB, OBJ, FBX, PLY and VRM. Models can appear at the origin or in front of the camera. Opening an image creates a sprite. | Separate Open Scene, Import and Place. Preview the drop location on a surface or grid. Drop an image on a material slot to assign it. Keep Create Sprite explicit. Never execute a script just by browsing. |
+| Arrange | Left-click selects, Alt-click selects the top parent, Ctrl+D duplicates. Gizmos support local/world transforms, Ctrl grid snap and Shift surface snap. Transform properties hold step sizes. Ctrl+Shift+click places clipboard copies with random yaw. | Expose active tool, axes, snap mode and step next to the viewport. Default asset placement preserves orientation. Offer randomisation separately for scattering. |
+| Shade | Material Picker selects materials, Mesh assigns them by subset, Material edits shaders, presets, textures and PBR values. | Show the picked surface, assigned material and sharing count together. Offer Assign, Edit Shared and Make Unique. Start with shader, base colour, normal, roughness, metalness and emission. Keep packed maps and all shader settings accessible. |
+| Shape and light | Terrain supports heightmaps, layers, procedural props and grass. Paint includes sculpting and terrain materials. Light and Weather cover lights, sky, fog, clouds, ocean and presets. | Group shortcuts under Terrain, Vegetation and Environment. Show the target terrain or weather entity and offer creation if missing. Reuse current panels and brushes. |
+| Reuse a set | Clipboard hierarchy copies, scene merge and Wicked scene instantiation exist. | Add Save Selection as Prefab and place independent copies in one undoable action. Preserve hierarchy, materials and internal entity links. Defer linked updates and overrides. |
+| Recover work | Per-tab history supports selection, gizmo edits, add/delete, painting and component changes. Ctrl+Z undoes and Ctrl+Y redoes. | Selection can consume an undo step. Some direct property callbacks have no visible history record. Show what Undo will change and record one edit per gesture. Verify save prompts as well as undo. |
+
+## Highest priority finding
+
+On PiHard a disposable Vulkan harness called EditorComponent::Open with an absolute .wiscene path in an unsaved test room. Object count went from 7 to 14. The tab adopted the imported path, cleared its unsaved flag and retained history position -1. CheckUnsavedChanges skips the prompt when that flag is clear. Closing can lose changes and Save can target the source file. No user files were edited. Until fixed, save first, open other scenes in separate tabs and use Save As for merged work.
+
+One initial harness run using a bare relative filename aborted during load with a null-string exception. The absolute-path run completed. The cause and reproducibility of the abort remain open. The direct material roughness and mesh assignment callbacks also warrant runtime undo tests.
+
+## Proposed layout for approval
+
+```text
+ Project   New Scene   Open   Save   Import   Undo   Redo       Play / Stop   Window
+ Scene tabs  ·  Pixelwolf Test Room
+ ┌──────────────────┬───────────────────────────────────────────┬─────────────────────┐
+ │ Scene            │ Select  Move  Rotate  Scale  Local  Snap  │ Inspector           │
+ │ Search  + Create │                                           │ Name / Transform    │
+ │                  │                 Viewport                  │ Selected surface    │
+ │ Entity hierarchy │                                           │ Material / Shader   │
+ │ Type filters     │ Terrain  Vegetation  Environment          │ Components          │
+ │                  ├───────────────────────────────────────────┤ + Add Component     │
+ │                  │ Assets   Search   Type   Folder   Import  │ Advanced            │
+ │                  │ Folders  │ model · texture · prefab tiles │                     │
+ └──────────────────┴───────────────────────────────────────────┴─────────────────────┘
+ Selection   ·   active tool and modifiers   ·   import progress   ·   save state
+```
+
+At 1920 × 1080 start with a 240 px hierarchy, 330 px inspector and 230 px asset tray. Make all three resizable and collapsible. At 1280 × 720 start with the tray collapsed to its labelled bar. Keep the viewport central. Window exposes every existing tool, the original layout and Reset Layout. Preserve the selected entity and active scene when changing layouts. Keep the current script controls accessible separately from gameplay testing.
+
+**Example workflow.** Open a working folder, create a scene and search for a model. Drag the thumbnail to see a placement preview. Release to select the new root, or press Escape to cancel. Drop a texture into the selected surface's Base Color slot. If a material is shared, choose the scope before editing. Duplicate, snap, add light and save. Reopen to verify positions, textures and references.
+
+## Roadmap after approval
+
+1. **Protect work.** Separate opening in a tab from merging and importing. Preserve destination path and unsaved state. Make each import, placement and committed property edit undoable. Test failures, cancellations, tab switches during import, undo/redo and close prompts. Investigate the relative-path abort.
+2. **Organise the workspace.** Split hierarchy and inspector, label common tools and expose snap settings. Add a project folder and recent folders without requiring scene conversion. Verify layout recovery, visibility at both target sizes and access to advanced tools.
+3. **Find and place assets.** Extend Content Browser with search, filters, texture previews and cached model thumbnails. Load visible previews first and limit background work. Reuse importers and viewport picking. Confirm that a cancelled drop leaves no entities or history and one undo removes a complete placement.
+4. **Edit surfaces and worlds.** Expose material assignments and common PBR settings, then terrain, vegetation, lighting and weather shortcuts. Verify shared versus unique edits and one undo per slider drag or brush stroke.
+5. **Reuse assemblies.** Save selected hierarchies and place independent prefab copies. Verify remapped references, gameplay settings, save/reopen and undo/redo. Test normal editing and Play/Stop throughout.
+
+## Source notes
+
+- Editor/Editor.cpp handles Open, CheckUnsavedChanges, scene history, clipboard placement and tabs. Editor/main_SDL2.cpp handles file drops.
+- Editor/ComponentsWindow.cpp, ContentBrowserWindow.cpp, ProjectCreatorWindow.cpp, Translator.cpp and TransformWindow.cpp contain the reusable interface and transform controls.
+- Editor/MaterialPickerWindow.cpp, MeshWindow.cpp and MaterialWindow.cpp separate selection, assignment and editing. TerrainWindow.cpp, PaintToolWindow.cpp, LightWindow.cpp and WeatherWindow.cpp provide world tools.
+- WickedEngine/wiScene.cpp creates a temporary scene inside Scene::Instantiate. Verify custom component registration before adopting that path. Editor/Pixelwolf.cpp already shows how to copy into a registered scene without engine changes.

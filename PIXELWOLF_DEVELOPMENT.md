@@ -2,6 +2,12 @@
 
 Personal Linux/Vulkan game editor based on Wicked Editor. The first playable test is a first-person room. Gameplay lives in editor-side modules with a separate runtime. No engine-core changes or external game assets.
 
+## Current direction
+
+Gameplay development is paused. Preserve the component framework, first-person controller, inspector, test room and Play/Stop. Do not add gameplay features until explicitly instructed. The [artist workflow audit, layout and roadmap](PIXELWOLF_EDITOR_AUDIT.md) await approval before substantial interface work.
+
+Completed milestones on pixelwolf-editor include the native baseline and scripts (a73bbb32), gameplay and scene integration (f807a8be), launcher and documentation (ee8c7249), and visible test room and Play controls (f5d52e80). The subsequent audit covered startup through scene reuse and reproduced a merge that cleared unsaved state without adding history. Save before merging and use Save As afterward. No interface or runtime changes were made during the audit.
+
 ## Build and launch
 
 From `/mnt/storage/Projects/PixelwolfEditor` on PiHard, use GCC with C++17, CMake 3.19+, Ninja, SDL2 and a working Vulkan desktop. With the Ubuntu SDL2 runtime installed and no development package, the build script downloads and extracts the Ubuntu headers locally under `build/deps`. Alternatively install `libsdl2-dev` normally.
@@ -38,4 +44,4 @@ On 2026-12-26 the untouched eae0a223 baseline and modified Release editor built 
 
 A local SDL test harness linked against the editor objects exercised removal, addition, undo/redo, inspector input, save and asynchronous reopen (speed 6), string and remapped entity round trips, WASD, look, gravity, barrier collision, Escape and clickable Stop. A 24-session run completed without a crash. Spot checks confirmed restored scene and camera pointers, unchanged spawn, released capture and no editor characters. Harness and logs are local build artifacts. Repeat the checks above after changes.
 
-Only the first enabled player with a transform drives the camera. Runtime copies omit Lua script components to avoid starting duplicate processes in Wicked's shared interpreter. Existing standalone scripts are not sandboxed. Copying complex scenes can allocate additional mesh and simulation resources. Large scenes, long-run leak profiling, all legacy editor tools and other platforms remain unverified. Next, profile repeated sessions on a representative level and expand regression coverage before adding gameplay.
+Only the first enabled player with a transform drives the camera. Runtime copies omit Lua script components to avoid starting duplicate processes in Wicked's shared interpreter. Existing standalone scripts are not sandboxed. Copying complex scenes can allocate additional mesh and simulation resources. Large scenes, long-run leak profiling, all legacy editor tools and other platforms remain unverified. Keep profiling and regression coverage on the maintenance backlog.
