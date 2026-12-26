@@ -59,6 +59,10 @@ At 1920 × 1080 start with a 240 px hierarchy, 330 px inspector and 230 px asset
 
 Roadmap step 3 now indexes uppercase filenames and folder IDs during the project scan. The browser builds small previews separately from the textures used for scene editing. Verify a project refresh during decoding, page past 24 thumbnails and confirm that assigning a texture still loads the source. See [preview limits and measurements](PIXELWOLF_DEVELOPMENT.md#large-projects-and-texture-previews).
 
+### Paint history follow-up
+
+The Paint Tool previously rewound one shared texture index on undo. A stroke in another tab could then replace a texture needed for redo. Texture snapshots now belong to each tab's history entry. Each target in a stroke has an end offset so a missing terrain chunk cannot shift the remaining records. See [painting and persistence](PIXELWOLF_DEVELOPMENT.md#texture-and-terrain-strokes).
+
 ## Source notes
 
 - Editor/Editor.cpp handles Open, CheckUnsavedChanges, scene history, clipboard placement and tabs. Editor/main_SDL2.cpp handles file drops.

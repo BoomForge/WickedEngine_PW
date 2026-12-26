@@ -7,6 +7,18 @@ using namespace wi::scene;
 using namespace wi::graphics;
 using namespace wi::primitive;
 
+// The terrain worker inserts into the chunk map. Only synchronize on an
+// actual edit or history operation, never just to draw the brush cursor.
+static void PrepareTerrainEdit(Scene& scene)
+{
+	for (size_t i = 0; i < scene.terrains.GetCount(); ++i)
+	{
+		auto& terrain = scene.terrains[i];
+		if (terrain.IsGenerationBusy())
+			terrain.Generation_Cancel(); // joins this batch, generation resumes on the next scene update
+	}
+}
+
 void PaintToolWindow::Create(EditorComponent* _editor)
 {
 	editor = _editor;
@@ -248,20 +260,34 @@ void PaintToolWindow::Create(EditorComponent* _editor)
 				continue;
 
 			TextureSlot editTexture = GetEditTextureSlot(*material);
+			if (!editTexture.texture.IsValid())
+				continue;
 
 			uint64_t sel = textureSlotComboBox.GetItemUserData(textureSlotComboBox.GetSelected());
 
 			wi::vector<uint8_t> texturefiledata;
 			if (wi::helper::saveTextureToMemoryFile(editTexture.texture, "PNG", texturefiledata))
 			{
-				material->textures[sel].resource.SetFileData(texturefiledata);
-				// Register into resource manager:
-				material->textures[sel].resource = wi::resourcemanager::Load(
-					material->textures[sel].name,
-					wi::resourcemanager::Flags::NONE,
-					texturefiledata.data(),
-					texturefiledata.size()
-				);
+				auto& map = material->textures[sel];
+				auto saved = wi::resourcemanager::Load(map.name, wi::resourcemanager::Flags::IMPORT_RETAIN_FILEDATA,
+					texturefiledata.data(), texturefiledata.size());
+				if (!saved.IsValid())
+				{
+					wi::helper::messageBox("Could not register painted texture.");
+					continue;
+				}
+				// Scene embedding looks up the registered resource by name. Keep
+				// it alive across undo, including a subsequent stroke's before state.
+				for (auto& step : editor->GetCurrentEditorScene().history)
+				{
+					for (auto& snapshot : step.paintTextures)
+					{
+						if (snapshot.internal_state.get() == map.resource.internal_state.get())
+							snapshot = saved;
+					}
+				}
+				map.resource = saved;
+				material->SetDirty();
 			}
 			else
 			{
@@ -363,6 +389,10 @@ void PaintToolWindow::UpdateData(float dt)
 
 	if (GetMode() == MODE_TERRAIN_MATERIAL)
 	{
+		const auto& terrains = editor->GetCurrentScene().terrains;
+		const size_t layers = terrains.GetCount() ? terrains[0].materialEntities.size() : 0;
+		if (layers != terrain_material_buttons.size())
+			RecreateTerrainMaterialButtons();
 		colorPicker.SetVisible(false);
 		for (auto& x : terrain_material_buttons)
 		{
@@ -496,8 +526,10 @@ void PaintToolWindow::UpdateData(float dt)
 			if (mesh == nullptr || (mesh->vertex_uvset_0.empty() && mesh->vertex_uvset_1.empty()))
 				break;
 
+			if (brushIntersect.subsetIndex < 0 || brushIntersect.subsetIndex >= (int)mesh->subsets.size())
+				break;
 			Entity materialID = mesh->subsets[brushIntersect.subsetIndex].materialID;
-			MaterialComponent* material = brushIntersect.subsetIndex >= 0 && brushIntersect.subsetIndex < (int)mesh->subsets.size() ? scene.materials.GetComponent(materialID) : nullptr;
+			MaterialComponent* material = scene.materials.GetComponent(materialID);
 			if (material == nullptr)
 				break;
 
@@ -507,30 +539,20 @@ void PaintToolWindow::UpdateData(float dt)
 			if (has_flag(editTexture.texture.desc.misc_flags, ResourceMiscFlag::SPARSE))
 				break;
 
-			// Missing texture will be created a blank one:
-			if (!editTexture.texture.IsValid())
+			auto& vertex_uvset = uvset == 0 ? mesh->vertex_uvset_0 : mesh->vertex_uvset_1;
+			if (vertex_uvset.empty())
+				break;
+
+			if (painting)
 			{
-				std::string texturename = "painttool/";
-				const NameComponent* materialname = scene.names.GetComponent(materialID);
-				if (materialname != nullptr)
-				{
-					texturename += materialname->name;
-					texturename += "_";
-				}
-				texturename += std::to_string(wi::random::GetRandom(std::numeric_limits<int>::max()));
-				texturename += ".PNG";
-				uint64_t sel = textureSlotComboBox.GetItemUserData(textureSlotComboBox.GetSelected());
-				material->textures[sel].name = texturename;
-				material->textures[sel].resource = wi::renderer::CreatePaintableTexture(1024, 1024, 1, wi::Color::White());
-				editTexture = GetEditTextureSlot(*material, &uvset);
-
-				wi::backlog::post("Paint Tool created default texture: " + texturename);
+				if (!cmd.IsValid())
+					cmd = wi::graphics::GetDevice()->BeginCommandList();
+				RecordHistory(materialID, cmd);
+				editTexture = GetEditTextureSlot(*material);
 			}
-
 			if (!editTexture.texture.IsValid())
 				break;
 			const TextureDesc& desc = editTexture.texture.GetDesc();
-			auto& vertex_uvset = uvset == 0 ? mesh->vertex_uvset_0 : mesh->vertex_uvset_1;
 
 			const float u = brushIntersect.bary.x;
 			const float v = brushIntersect.bary.y;
@@ -548,17 +570,6 @@ void PaintToolWindow::UpdateData(float dt)
 
 			if (painting)
 			{
-				GraphicsDevice* device = wi::graphics::GetDevice();
-				if (!cmd.IsValid())
-				{
-					cmd = device->BeginCommandList();
-				}
-
-				RecordHistory(materialID, cmd);
-
-				// Need to requery this because RecordHistory might swap textures on material:
-				editTexture = GetEditTextureSlot(*material, &uvset);
-
 				wi::renderer::PaintTextureParams paintparams = {};
 
 				paintparams.editTex = editTexture.texture;
@@ -613,6 +624,9 @@ void PaintToolWindow::UpdateData(float dt)
 			const Sphere sphere = Sphere(brushIntersect.position, radius);
 			const XMVECTOR CENTER = XMLoadFloat3(&sphere.center);
 
+			if (!painting)
+				break;
+			PrepareTerrainEdit(scene);
 			wi::terrain::Terrain* terrain = nullptr;
 			for (size_t i = 0; i < scene.terrains.GetCount(); ++i)
 			{
@@ -625,7 +639,7 @@ void PaintToolWindow::UpdateData(float dt)
 					}
 				}
 			}
-			if (terrain == nullptr)
+			if (terrain == nullptr || terrain_material_layer >= terrain->materialEntities.size())
 				break;
 
 			for (auto& chunk : terrain->chunks)
@@ -985,6 +999,7 @@ void PaintToolWindow::UpdateData(float dt)
 					wi::terrain::ChunkData* chunk_data = nullptr;
 					if (object.GetFilterMask() & wi::enums::FILTER_TERRAIN)
 					{
+						PrepareTerrainEdit(scene);
 						for (size_t i = 0; i < scene.terrains.GetCount(); ++i)
 						{
 							for (auto& it : scene.terrains[i].chunks)
@@ -1492,21 +1507,24 @@ void PaintToolWindow::WriteHistoryData(Entity entity, wi::Archive& archive, Comm
 		if (material == nullptr)
 			break;
 
-		auto editTexture = GetEditTextureSlot(*material);
-
+		auto& map = material->textures[textureSlotComboBox.GetSelectedUserdata()];
 		archive << textureSlotComboBox.GetSelected();
-
-		if (history_textureIndex >= history_textures.size())
-		{
-			history_textures.resize((history_textureIndex + 1) * 2);
-		}
-		history_textures[history_textureIndex] = editTexture;
-		archive << history_textureIndex;
-		history_textureIndex++;
+		archive << map.name;
+		archive << strokeTextures.size();
+		strokeTextures.push_back(map.resource);
 
 		if (cmd.IsValid())
 		{
-			// Make a copy of texture to edit and replace material resource:
+			// A resource can be shared by multiple scenes. Give the painted copy
+			// its own resource and save key instead of mutating the cached source.
+			auto editTexture = GetEditTextureSlot(*material);
+			map.name = "painttool/" + std::to_string(wi::random::GetRandom(std::numeric_limits<int>::max())) + ".PNG";
+			material->SetDirty();
+			if (!editTexture.texture.IsValid())
+			{
+				map.resource = wi::renderer::CreatePaintableTexture(1024, 1024, 1, wi::Color::White());
+				break;
+			}
 			GraphicsDevice* device = wi::graphics::GetDevice();
 			TextureSlot newslot;
 			TextureDesc desc = editTexture.texture.GetDesc();
@@ -1524,7 +1542,6 @@ void PaintToolWindow::WriteHistoryData(Entity entity, wi::Archive& archive, Comm
 				assert(subresource_index == i);
 			}
 			// This part must be AFTER mip level subresource creation:
-			int srgb_subresource = -1;
 			{
 				Format srgb_format = GetFormatSRGB(desc.format);
 				newslot.srgb_subresource = device->CreateSubresource(
@@ -1541,7 +1558,8 @@ void PaintToolWindow::WriteHistoryData(Entity entity, wi::Archive& archive, Comm
 				cmd
 			); // custom copy with format conversion and decompression capability!
 
-			ReplaceEditTextureSlot(*material, newslot);
+			map.resource = {};
+			map.resource.SetTexture(newslot.texture, newslot.srgb_subresource);
 		}
 
 	}
@@ -1598,6 +1616,7 @@ void PaintToolWindow::WriteHistoryData(Entity entity, wi::Archive& archive, Comm
 	break;
 	case PaintToolWindow::MODE_TERRAIN_MATERIAL:
 		{
+			PrepareTerrainEdit(scene);
 			bool found = false;
 			for (size_t i = 0; i < scene.terrains.GetCount() && !found; ++i)
 			{
@@ -1655,13 +1674,18 @@ void PaintToolWindow::RecordHistory(Entity entity, CommandList cmd)
 		size_t undo_jump = archive.WriteUnknownJumpPosition();
 		for (auto& x : historyStartDatas)
 		{
-			archive << x.second; // archive <- data
+			const size_t end = archive.WriteUnknownJumpPosition();
+			archive << x.second;
+			archive.PatchUnknownJumpPosition(end);
 		}
 		archive.PatchUnknownJumpPosition(undo_jump);
 		for (auto& x : historyStartDatas)
 		{
+			const size_t end = archive.WriteUnknownJumpPosition();
 			WriteHistoryData(x.first, archive);
+			archive.PatchUnknownJumpPosition(end);
 		}
+		editor->GetCurrentEditorScene().history.back().paintTextures.swap(strokeTextures);
 		historyStartDatas.clear();
 	}
 }
@@ -1684,25 +1708,33 @@ void PaintToolWindow::ConsumeHistoryOperation(wi::Archive& archive, bool undo)
 
 	Scene& scene = editor->GetCurrentScene();
 
+	if (historymode == MODE_TERRAIN_MATERIAL || historymode == MODE_SCULPTING_ADD || historymode == MODE_SCULPTING_SUBTRACT)
+		PrepareTerrainEdit(scene);
+
 	for (auto& entity : entities)
 	{
+		// Streaming can remove a chunk while other targets of the stroke survive.
+		uint64_t end;
+		archive >> end;
+		if (archive.GetPos() == end)
+			continue;
 		switch (historymode)
 		{
 		case PaintToolWindow::MODE_TEXTURE:
 		{
-			MaterialComponent* material = scene.materials.GetComponent(entity);
-			if (material == nullptr)
+			auto* material = scene.materials.GetComponent(entity);
+			if (!material)
 				break;
-
 			int slot;
 			archive >> slot;
-			size_t textureindex;
-			archive >> textureindex;
-
 			textureSlotComboBox.SetSelected(slot);
-			history_textureIndex = textureindex;
-			ReplaceEditTextureSlot(*material, history_textures[history_textureIndex]);
-
+			auto& map = material->textures[textureSlotComboBox.GetSelectedUserdata()];
+			archive >> map.name;
+			size_t index;
+			archive >> index;
+			const auto& tab = editor->GetCurrentEditorScene();
+			map.resource = tab.history[tab.historyPos].paintTextures[index];
+			material->SetDirty();
 		}
 		break;
 		case PaintToolWindow::MODE_VERTEXCOLOR:
@@ -1818,12 +1850,16 @@ void PaintToolWindow::ConsumeHistoryOperation(wi::Archive& archive, bool undo)
 						archive >> terrain_material_layer;
 						size_t count = 0;
 						archive >> count;
-						chunk_data.blendmap_layers.resize(count);
+						if (count > chunk_data.blendmap_layers.size())
+							chunk_data.enable_blendmap_layer(count - 1);
+						else
+							chunk_data.blendmap_layers.resize(count);
 						for (size_t l = terrain_material_layer; l < count; ++l)
 						{
 							archive >> chunk_data.blendmap_layers[l].pixels;
 						}
 						chunk_data.blendmap = {};
+						terrain.CreateChunkRegionTexture(chunk_data);
 						if (chunk_data.vt != nullptr)
 						{
 							chunk_data.vt->invalidate();
@@ -1838,29 +1874,21 @@ void PaintToolWindow::ConsumeHistoryOperation(wi::Archive& archive, bool undo)
 			assert(0);
 			break;
 		}
+		archive.Jump(end);
 	}
 }
 PaintToolWindow::TextureSlot PaintToolWindow::GetEditTextureSlot(const MaterialComponent& material, int* uvset)
 {
 	uint64_t sel = textureSlotComboBox.GetItemUserData(textureSlotComboBox.GetSelected());
-	if (!material.textures[sel].resource.IsValid())
-	{
-		return {};
-	}
 	if (uvset)
 		*uvset = material.textures[sel].uvset;
+	if (!material.textures[sel].resource.IsValid())
+		return {};
 	TextureSlot retVal;
 	retVal.texture = material.textures[sel].resource.GetTexture();
 	retVal.srgb_subresource = material.textures[sel].resource.GetTextureSRGBSubresource();
 	return retVal;
 }
-void PaintToolWindow::ReplaceEditTextureSlot(wi::scene::MaterialComponent& material, const TextureSlot& textureslot)
-{
-	uint64_t sel = textureSlotComboBox.GetItemUserData(textureSlotComboBox.GetSelected());
-	material.textures[sel].resource.SetTexture(textureslot.texture, textureslot.srgb_subresource);
-	material.SetDirty();
-}
-
 void PaintToolWindow::ResizeLayout()
 {
 	wi::gui::Window::ResizeLayout();
@@ -1906,7 +1934,7 @@ void PaintToolWindow::ResizeLayout()
 			int cells = std::max(1, int(GetWidgetAreaSize().x / (preview_size + border)));
 			float offset_y = layout.y + border;
 
-			for (size_t i = 0; i < terrain_material_buttons.size(); ++i)
+			for (size_t i = 0; i < terrain_material_buttons.size() && i < terrain.materialEntities.size(); ++i)
 			{
 				Entity entity = terrain.materialEntities[i];
 
@@ -1962,15 +1990,16 @@ void PaintToolWindow::RecreateTerrainMaterialButtons()
 	if (editor == nullptr)
 		return;
 
+	for (auto& x : terrain_material_buttons)
+		RemoveWidget(&x);
+	terrain_material_buttons.clear();
+
 	const wi::scene::Scene& scene = editor->GetCurrentScene();
 	if (scene.terrains.GetCount() == 0)
 		return;
 	const wi::terrain::Terrain& terrain = scene.terrains[0];
-
-	for (auto& x : terrain_material_buttons)
-	{
-		RemoveWidget(&x);
-	}
+	if (terrain_material_layer >= terrain.materialEntities.size())
+		terrain_material_layer = 0;
 	terrain_material_buttons.resize(terrain.materialEntities.size());
 
 	for (size_t i = 0; i < terrain.materialEntities.size(); ++i)

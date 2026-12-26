@@ -42,7 +42,7 @@ A development version lost the Vulkan device while rendering automatic scene pre
 
 - Small OBJ, GLB, glTF and VRM files below 8 MiB get approximate geometry previews. A matching PNG overrides them. Other models and scenes without previews can show icons. Previews load one per frame with a 24-entry cache.
 - Prefabs target static assemblies with mesh and material dependencies. Verify nested rigs, references outside the selection and multi-root pivots before relying on them. Use trusted project folders.
-- Next check multi-chunk painting during generation, texture strokes across tabs, cascade distances, weather controls, and Save/Discard on close. Gameplay development stays paused.
+- Next check cascade distances, weather controls, and Save/Discard on close. Gameplay development stays paused.
 
 ### Large projects and texture previews
 
@@ -60,8 +60,18 @@ Advanced Light (8 sliders) and Material (33 sliders) use Editor/ArtistHistory.h.
 
 To check a build, select two lights with different intensities. Drag Intensity, undo once and check each original value. Redo, then make a second drag and undo it independently. Repeat with two materials and Roughness. In World → Paint and sculpt, use a stabilizer above one, sculpt a mesh, release and immediately undo. Paint a new terrain layer, undo and redo. Check a second tab's history and cancel closing the dirty scene.
 
-Release checks on PiHard used disposable scenes and SDL mouse events. Light intensity, material roughness, sculpting, Graphics, Camera and layout reset passed at 1280×720 and 1920×1014. Cancel kept the dirty scene open. A 25-chunk terrain test with generation paused between frames verified a new painted layer, restored layer count and pixel sum on undo, redo and tab isolation. Painting during continuous generation remains unverified. The slider tests sampled intensity and roughness. Two fast asset-drag runs missed the press. With slower injected input the 33 workspace checks passed at both sizes, including Play/Stop. The Ubuntu menu entry launched on the GTX 1660.
+Release checks on PiHard used disposable scenes and SDL mouse events. Light intensity, material roughness, sculpting, Graphics, Camera and layout reset passed at 1280×720 and 1920×1014. Cancel kept the dirty scene open. A 25-chunk terrain test with generation paused between frames verified a new painted layer, restored layer count and pixel sum on undo, redo and tab isolation. The slider tests sampled intensity and roughness. Two fast asset-drag runs missed the press. With slower injected input the 33 workspace checks passed at both sizes, including Play/Stop. The Ubuntu menu entry launched on the GTX 1660.
 
+
+### Texture and terrain strokes
+
+Texture paint creates a private PNG binding on the first sample of each stroke. Hovering leaves empty slots alone. Materials in other tabs can keep the same source image. Objects using the same material in one scene still share edits. Use **Make unique** first to isolate a surface. Select the painted subset and slot, click **Save Texture** after the final stroke, then save the scene with embedded resources. Undo restores the previous name and resource, including an empty slot. Redo restores the painted version. Each tab retains GPU textures until the corresponding history entries are discarded.
+
+The terrain generator can add chunks on a worker thread. Editing or restoring layers synchronizes with a busy batch through Wicked's Generation_Cancel. The next scene update continues generation. This can briefly delay a stroke. History skips missing targets and restores surviving chunks individually. It does not recreate streamed-out chunks or preserve painting through a full terrain regeneration.
+
+Release Vulkan checks on 27 December 2026 passed at 1280 × 720 and 1920 × 1014 on the GTX 1660. The disposable SDL harness waited for 25 initial chunks and aimed the camera near a corner after tab setup. Increasing generation radius during the drag grew the map to 65 chunks. Four chunks changed in one undo step. CPU layer arrays matched on undo and redo. Temporarily hiding the first chunk ID verified that the remaining targets restored correctly. Actual camera-driven eviction and long-running generation remain untested.
+
+Two tabs started with the same GPU texture. Painting produced distinct pixel readbacks. Interleaved undo, redo, a second stroke and replacing a redo branch preserved each tab's resources. An empty slot stayed empty on hover and after undo. Save Texture, undo, redo and scene serialization restored a 1024 × 1024 texture on in-process reopen. The workspace, slider and sculpt tests passed at both sizes. Cancel kept a dirty scene open, and the menu and script launched successfully.
 
 ## Play and verify
 

@@ -253,6 +253,8 @@ public:
 		{
 			using Setter = void (*)(wi::scene::Scene&, wi::ecs::Entity, float);
 			Setter setValue = nullptr;
+			// Keep painted textures alive only for the lifetime of this undo step.
+			wi::vector<wi::Resource> paintTextures;
 		};
 		wi::vector<HistoryEntry> history;
 		int historyPos = -1;

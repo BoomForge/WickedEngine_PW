@@ -5,15 +5,13 @@ class PaintToolWindow : public wi::gui::Window
 {
 	float rot = 0;
 	float stroke_dist = 0;
-	size_t history_textureIndex = 0;
 	struct TextureSlot
 	{
 		wi::graphics::Texture texture;
 		int srgb_subresource = -1;
 	};
-	wi::vector<TextureSlot> history_textures;
+	wi::vector<wi::Resource> strokeTextures;
 	TextureSlot GetEditTextureSlot(const wi::scene::MaterialComponent& material, int* uvset = nullptr);
-	void ReplaceEditTextureSlot(wi::scene::MaterialComponent& material, const TextureSlot& textureslot);
 
 	wi::unordered_map<wi::ecs::Entity, wi::Archive> historyStartDatas;
 
