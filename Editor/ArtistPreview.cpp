@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ArtistPreview.h"
+#include "Utility/stb_image.h"
 #include "tiny_obj_loader.h"
 #define TINYGLTF_NO_STB_IMAGE
 #define TINYGLTF_NO_STB_IMAGE_WRITE
@@ -85,5 +86,35 @@ wi::Resource ModelThumbnail(const std::string& path)
 	wi::Resource result;
 	if (wi::texturehelper::CreateTexture(texture,pixels.data(),128,128))
 		result.SetTexture(texture);
+	return result;
+}
+
+// Decode from a single bounded snapshot. Keep the original out of the scene
+// resource cache and leave GPU uploads to the browser's update thread.
+std::vector<uint8_t> DecodePreview(const std::string& path)
+{
+	constexpr size_t maxBytes = 32 * 1024 * 1024;
+	std::vector<uint8_t> bytes;
+	if (!wi::helper::FileRead(path, bytes, maxBytes+1) || bytes.empty() || bytes.size()>maxBytes)
+		return {};
+	int width, height, channels;
+	const int size = int(bytes.size());
+	if (!stbi_info_from_memory(bytes.data(), size, &width, &height, &channels) ||
+		width <= 0 || height <= 0 || int64_t(width)*height > 4096*4096)
+		return {};
+	auto pixels = stbi_load_from_memory(bytes.data(), size, &width, &height, &channels, 4);
+	if (!pixels)
+		return {};
+	std::vector<uint8_t> result(PreviewSize*PreviewSize*4);
+	for (int y=0; y<PreviewSize; ++y)
+	{
+		int sy = (2*y+1)*height/(2*PreviewSize);
+		for (int x=0; x<PreviewSize; ++x)
+		{
+			int sx = (2*x+1)*width/(2*PreviewSize);
+			std::memcpy(result.data()+4*(y*PreviewSize+x), pixels+4*(sy*width+sx), 4);
+		}
+	}
+	stbi_image_free(pixels);
 	return result;
 }

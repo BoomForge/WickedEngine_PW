@@ -1,5 +1,6 @@
 #pragma once
 #include "wiGUI.h"
+#include "wiJobSystem.h"
 #include <filesystem>
 #include <map>
 
@@ -29,7 +30,13 @@ class ArtistWorkspace
 	void World(int index);
 
 	enum Kind { All, Model, Texture, SceneFile, Prefab };
-	struct Item { Path path; Kind kind; };
+	struct Item
+	{
+		Path path;
+		Kind kind;
+		std::string searchName;
+		uint64_t folder;
+	};
 	struct Tile
 	{
 		Button button;
@@ -41,7 +48,9 @@ class ArtistWorkspace
 	std::vector<Item> items;
 	std::vector<int> matches;
 	std::map<Path, wi::Resource> thumbnails;
-	std::string query;
+	wi::jobsystem::context previewJob;
+	Path pendingPreview;
+	std::vector<uint8_t> previewPixels;
 	int first = 0, columns = 0;
 	bool redraw = true;
 	int drag = -1;
@@ -73,7 +82,13 @@ class ArtistWorkspace
 	void EditMaterial(std::function<void(wi::scene::MaterialComponent&)> change);
 	void MakeUnique();
 public:
-	explicit ArtistWorkspace(EditorComponent& editor) : e(editor) {}
+	explicit ArtistWorkspace(EditorComponent& editor) : e(editor) { previewJob.priority = wi::jobsystem::Priority::Low; }
+	~ArtistWorkspace()
+	{
+		// SDL shuts the worker pool down before destroying the editor.
+		if (!wi::jobsystem::IsShuttingDown())
+			wi::jobsystem::Wait(previewJob);
+	}
 	bool enabled = false;
 	bool duplicateRequested = false;
 	float left = 0, bottom = 0;

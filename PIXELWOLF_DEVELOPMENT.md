@@ -42,7 +42,17 @@ A development version lost the Vulkan device while rendering automatic scene pre
 
 - Small OBJ, GLB, glTF and VRM files below 8 MiB get approximate geometry previews. A matching PNG overrides them. Other models and scenes without previews can show icons. Previews load one per frame with a 24-entry cache.
 - Prefabs target static assemblies with mesh and material dependencies. Verify nested rigs, references outside the selection and multi-root pivots before relying on them. Use trusted project folders.
-- Next profile large project folders and texture memory, then check multi-chunk painting during generation, texture strokes across tabs, cascade distances, weather controls, and Save/Discard on close. Gameplay development stays paused.
+- Next check multi-chunk painting during generation, texture strokes across tabs, cascade distances, weather controls, and Save/Discard on close. Gameplay development stays paused.
+
+### Large projects and texture previews
+
+Search uses filenames and folder IDs indexed when opening or refreshing the project. The initial recursive scan remains synchronous. Use **Window → Refresh assets** after adding or replacing files.
+
+PNG, JPEG, BMP, TGA, HDR and model PNG sidecars use one low-priority decode job at a time. The browser uploads 128 × 128 RGBA previews and keeps visible tiles in its 24-entry cache. Files over 32 MiB, images over 16,777,216 pixels and failed decodes show icons. Assigning a map or creating a sprite still uses the source file. DDS retains Wicked streaming and scenes use embedded thumbnails. Their memory use varies.
+
+On 27 December 2026 a disposable Release Vulkan harness on the GTX 1660 scanned 20,000 OBJ placeholders across 100 folders and 30 solid 2048 × 2048 RGBA PNGs. Over 50 filters, mean filename search fell from 2.94 to 0.25 ms and a folder-filtered miss from 13.68 to 0.07 ms. Scan time was 79 ms before and 74–85 ms after. For 24 PNGs the sum of texture descriptor sizes fell from 512 to 1.5 MiB. This excludes driver overhead and temporary CPU decoding memory.
+
+The test covered a matching folder, refresh during a pending preview, cache eviction, PNG/JPEG/BMP/TGA decoding, corrupt input and an oversized image. The first profiling runs stopped at the test room save prompt. A blank scene repeat exited cleanly. All 33 workspace checks passed at 1280 × 720 and 1920 × 1014, including placement, texture assignment, save/reopen and Play/Stop. Both launch methods opened on Vulkan. HDR, DDS, PNG sidecars and large real-world projects still need dedicated coverage.
 
 ### Undo and redo for artist tools
 

@@ -1,7 +1,6 @@
 #include "stdafx.h"
 #include "ArtistWorkspace.h"
 #include "ArtistPreview.h"
-#include <set>
 
 using namespace wi::gui;
 using namespace wi::scene;
@@ -184,7 +183,8 @@ void ArtistWorkspace::Scan()
 {
 	items.clear();
 	thumbnails.clear();
-	std::set<std::string> dirs;
+	pendingPreview.clear();
+	std::map<std::string, uint64_t> dirs;
 	std::error_code ec;
 	auto opts = fs::directory_options::skip_permission_denied;
 	for (fs::recursive_directory_iterator it(root,opts,ec), end; !ec && it != end; it.increment(ec))
@@ -208,14 +208,14 @@ void ArtistWorkspace::Scan()
 			kind = Texture;
 		else
 			continue;
-		items.push_back({path,kind});
-		dirs.insert(path.parent_path().lexically_relative(root).string());
+		auto folder = dirs.try_emplace(path.parent_path().lexically_relative(root).string(), dirs.size()+1);
+		items.push_back({path, kind, wi::helper::toUpper(name), folder.first->second});
 	}
 	std::sort(items.begin(),items.end(),[](const Item& a,const Item& b) { return a.path < b.path; });
 	folders.ClearItems();
 	folders.AddItem("All folders");
-	for (auto& dir : dirs)
-		folders.AddItem(dir);
+	for (const auto& [dir,id] : dirs)
+		folders.AddItem(dir,id);
 	folders.SetSelectedWithoutCallback(0);
 	choose.SetTooltip(root.string());
 	Filter();
@@ -227,15 +227,16 @@ void ArtistWorkspace::Filter()
 	first = 0;
 	redraw = true;
 	matches.clear();
-	query = wi::helper::toUpper(search.GetCurrentInputValue());
+	const auto folder = folders.GetSelectedUserdata();
+	const auto query = wi::helper::toUpper(search.GetCurrentInputValue());
 	for (int i = 0; i < int(items.size()); ++i)
 	{
 		const auto& item = items[i];
 		if (kinds.GetSelected()>0 && item.kind != kinds.GetSelected())
 			continue;
-		if (folders.GetSelected()>0 && item.path.parent_path().lexically_relative(root).string() != folders.GetItemText(folders.GetSelected()))
+		if (folder && item.folder != folder)
 			continue;
-		if (wi::helper::toUpper(item.path.filename().string()).find(query)!=std::string::npos)
+		if (item.searchName.find(query)!=std::string::npos)
 			matches.push_back(i);
 	}
 }
@@ -283,6 +284,8 @@ void ArtistWorkspace::LayoutBrowser(float width)
 		t.label.SetVisible(show);
 		if (!show)
 		{
+			if (t.index>=0)
+				t.button.SetImage({});
 			t.index=-1;
 			continue;
 		}
@@ -308,7 +311,22 @@ void ArtistWorkspace::UpdatePreview()
 	// At most one new preview per frame, no background imports during Play.
 	if (e.session || !wi::initializer::IsInitializeFinished() || wi::jobsystem::IsBusy(e.loadmodel_workload))
 		return;
+	if (wi::jobsystem::IsBusy(previewJob))
+		return;
 	bool loaded=false;
+	if (!pendingPreview.empty())
+	{
+		// A refresh clears the pending key. Never publish into a different scan.
+		auto it = thumbnails.find(pendingPreview);
+		if (it != thumbnails.end() && !previewPixels.empty())
+		{
+			wi::graphics::Texture texture;
+			if (wi::texturehelper::CreateTexture(texture, previewPixels.data(), PreviewSize, PreviewSize))
+				it->second.SetTexture(texture);
+			loaded=true;
+		}
+		pendingPreview.clear();
+	}
 	for (auto& t : tiles)
 	{
 		if (t.index<0 || t.button.sprites[IDLE].textureResource.IsValid())
@@ -321,7 +339,15 @@ void ArtistWorkspace::UpdatePreview()
 				continue;
 			loaded=true;
 			if (thumbnails.size()>=24)
-				thumbnails.erase(thumbnails.begin());
+			{
+				// Keep visible tiles in the cache, including failed decodes.
+				auto victim = thumbnails.begin();
+				while (std::any_of(std::begin(tiles), std::end(tiles), [&](const Tile& tile) {
+					return tile.index >= 0 && items[tile.index].path == victim->first;
+				}))
+					++victim;
+				thumbnails.erase(victim);
+			}
 			it=thumbnails.try_emplace(item.path).first;
 			auto& resource=it->second;
 			std::string path=item.path.string();
@@ -334,20 +360,29 @@ void ArtistWorkspace::UpdatePreview()
 				if (image.IsValid())
 					resource.SetTexture(image);
 			}
-			else if (item.kind==Texture)
+			else if (item.kind==Texture && wi::helper::toUpper(item.path.extension().string())==".DDS")
 			{
 				auto image=wi::resourcemanager::Load(path, wi::resourcemanager::Flags::STREAMING);
 				if (image.IsValid() && image.GetTexture().IsValid() && image.GetTexture().desc.array_size==1)
 					resource = image;
 			}
-			else if (item.kind==Model)
+			else
 			{
-				auto sidecar=item.path;
-				sidecar.replace_extension(".png");
-				if (fs::is_regular_file(sidecar,ec))
-					resource=wi::resourcemanager::Load(sidecar.string());
-				else if (fs::file_size(item.path,ec)<8*1024*1024)
-					resource=ModelThumbnail(path);
+				auto source = item.path;
+				if (item.kind==Model)
+					source.replace_extension(".png");
+				if (item.kind==Model && !fs::is_regular_file(source,ec))
+				{
+					if (fs::file_size(item.path,ec)<8*1024*1024)
+						resource=ModelThumbnail(path);
+				}
+				else
+				{
+					pendingPreview = item.path;
+					wi::jobsystem::Execute(previewJob, [this, file=source.string()](wi::jobsystem::JobArgs) {
+						previewPixels = DecodePreview(file);
+					});
+				}
 			}
 		}
 		if (it->second.IsValid())

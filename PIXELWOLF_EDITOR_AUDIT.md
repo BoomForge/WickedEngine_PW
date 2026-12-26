@@ -55,6 +55,10 @@ At 1920 × 1080 start with a 240 px hierarchy, 330 px inspector and 230 px asset
 4. **Edit surfaces and worlds.** Expose material assignments and common PBR settings, then terrain, vegetation, lighting and weather shortcuts. Verify shared versus unique edits and one undo per slider drag or brush stroke.
 5. **Reuse assemblies.** Save selected hierarchies and place independent prefab copies. Verify remapped references, gameplay settings, save/reopen and undo/redo. Test normal editing and Play/Stop throughout.
 
+### Asset browser follow-up
+
+Roadmap step 3 now indexes uppercase filenames and folder IDs during the project scan. The browser builds small previews separately from the textures used for scene editing. Verify a project refresh during decoding, page past 24 thumbnails and confirm that assigning a texture still loads the source. See [preview limits and measurements](PIXELWOLF_DEVELOPMENT.md#large-projects-and-texture-previews).
+
 ## Source notes
 
 - Editor/Editor.cpp handles Open, CheckUnsavedChanges, scene history, clipboard placement and tabs. Editor/main_SDL2.cpp handles file drops.
