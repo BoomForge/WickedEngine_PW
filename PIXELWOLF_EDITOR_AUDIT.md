@@ -1,6 +1,6 @@
 # Pixelwolf artist workflow audit
 
-26 December 2026 · Reviewed f5d52e80 · Proposal awaiting approval
+26 December 2026 · Reviewed f5d52e80 · Approved roadmap · original findings before implementation
 
 The first goal is to let an artist find a model, place it, change its surface, light the scene, save and reopen it without losing work. Preserve the native Wicked editor, advanced tools, all v0.1 gameplay and existing scene formats. Gameplay development is paused.
 

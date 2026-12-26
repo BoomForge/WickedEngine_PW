@@ -14,10 +14,12 @@
 #include "IconDefinitions.h"
 
 class Editor;
+class ArtistWorkspace;
 class EditorComponent : public wi::RenderPath2D
 {
 public:
 	Editor* main = nullptr;
+	std::shared_ptr<ArtistWorkspace> workspace;
 	std::unique_ptr<pixelwolf::Session> session;
 	wi::gui::Button stopSessionButton;
 	bool playRequested = false, stopRequested = false;
@@ -194,6 +196,7 @@ public:
 		HISTORYOP_COMPONENT_DATA,	// generic component data changed
 		HISTORYOP_PAINTTOOL,		// paint tool interaction
 		HISTORYOP_ADD_TO_SPLINE,	// Spline node added
+		HISTORYOP_IMPORT,
 		HISTORYOP_NONE
 	};
 
@@ -211,7 +214,7 @@ public:
 	size_t maxRecentFolders = 8;
 	void RegisterRecentlyUsed(std::string filename);
 
-	void Open(std::string filename);
+	void Open(std::string filename, const XMFLOAT3* drop = nullptr, bool merge = false);
 	void Save(const std::string& filename);
 	void SaveAs();
 	bool deleting = false;
@@ -250,6 +253,7 @@ public:
 		wi::gui::Button tabSelectButton;
 		wi::gui::Button tabCloseButton;
 	};
+	wi::Archive& AdvanceHistory(EditorScene& tab, bool scene_unchanged);
 	wi::vector<std::unique_ptr<EditorScene>> scenes;
 	uint64_t next_scene_id = 1;
 	int current_scene = 0;

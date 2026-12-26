@@ -3,6 +3,7 @@
 #include "wiScene_BindLua.h"
 
 #include "ModelImporter.h"
+#include "PixelwolfFiles.h"
 #include "Translator.h"
 #include "DummyVisualizer.h"
 
@@ -1244,6 +1245,10 @@ void EditorComponent::Load()
 						}
 					}
 				}
+				if (!target)
+					return;
+				if (wi::helper::toUpper(wi::helper::GetExtensionFromFileName(fileName)) == "WISCENE")
+					NewScene();
 				Open(fileName);
 				});
 			});
@@ -5369,7 +5374,10 @@ void EditorComponent::ResetHistory()
 }
 wi::Archive& EditorComponent::AdvanceHistory(const bool scene_unchanged)
 {
-	EditorScene& editorscene = GetCurrentEditorScene();
+	return AdvanceHistory(GetCurrentEditorScene(), scene_unchanged);
+}
+wi::Archive& EditorComponent::AdvanceHistory(EditorScene& editorscene, bool scene_unchanged)
+{
 	editorscene.historyPos++;
 
 	while (static_cast<int>(editorscene.history.size()) > editorscene.historyPos)
@@ -5643,6 +5651,28 @@ void EditorComponent::ConsumeHistoryOperation(bool undo)
 				}
 			}
 			break;
+		case HISTORYOP_IMPORT:
+		{
+			wi::vector<Entity> imported;
+			archive >> imported;
+			ClearSelected();
+			if (undo)
+			{
+				for (Entity id : imported)
+					scene.Entity_Remove(id, false);
+			}
+			else
+			{
+				Scene restored;
+				pixelwolf::Register(restored);
+				EntitySerializer seri;
+				seri.allow_remap = false;
+				restored.componentLibrary.Serialize(archive, seri);
+				wi::jobsystem::Wait(seri.ctx);
+				scene.Merge(restored);
+			}
+			break;
+		}
 		case HISTORYOP_PAINTTOOL:
 			paintToolWnd.ConsumeHistoryOperation(archive, undo);
 			break;
@@ -5657,6 +5687,11 @@ void EditorComponent::ConsumeHistoryOperation(bool undo)
 			editorscene.historyPos--;
 		}
 
+		if (type != HISTORYOP_SELECTION)
+		{
+			editorscene.has_unsaved_changes = true;
+			RefreshSceneList();
+		}
 		scene.Update(0);
 	}
 
@@ -5717,8 +5752,16 @@ void EditorComponent::RegisterRecentlyUsed(std::string filename)
 	contentBrowserWnd.RefreshContent();
 }
 
-void EditorComponent::Open(std::string filename)
+void EditorComponent::Open(std::string filename, const XMFLOAT3* drop, bool merge)
 {
+	if (filename.empty() || !wi::helper::FileExists(filename))
+	{
+		PostSaveText("File unavailable: ", filename);
+		return;
+	}
+	wi::helper::MakePathAbsolute(filename);
+	const bool placing = drop != nullptr;
+	const XMFLOAT3 destination = placing ? *drop : GetPositionInFrontOfCamera();
 	EndPlay();
 	if (main->IsScriptReplacement())
 		return;
@@ -5744,15 +5787,26 @@ void EditorComponent::Open(std::string filename)
 		RegisterRecentlyUsed(filename);
 		return;
 	}
+	auto recordAsset = [this](Entity id) {
+		if (id == INVALID_ENTITY)
+			return;
+		auto& archive = AdvanceHistory();
+		archive << HISTORYOP_ADD;
+		RecordSelection(archive);
+		ClearSelected();
+		AddSelected(id);
+		RecordSelection(archive);
+		RecordEntity(archive, id);
+	};
 	if (type == FileType::VIDEO)
 	{
-		GetCurrentScene().Entity_CreateVideo(wi::helper::GetFileNameFromPath(filename), filename);
+		recordAsset(GetCurrentScene().Entity_CreateVideo(wi::helper::GetFileNameFromPath(filename), filename));
 		componentsWnd.RefreshEntityTree();
 		return;
 	}
 	if (type == FileType::SOUND)
 	{
-		GetCurrentScene().Entity_CreateSound(wi::helper::GetFileNameFromPath(filename), filename);
+		recordAsset(GetCurrentScene().Entity_CreateSound(wi::helper::GetFileNameFromPath(filename), filename));
 		componentsWnd.RefreshEntityTree();
 		return;
 	}
@@ -5774,6 +5828,7 @@ void EditorComponent::Open(std::string filename)
 		fileText.resize(filedata.size() + 1);
 		std::memcpy(fileText.data(), filedata.data(), filedata.size());
 		font.SetText(fileText);
+		recordAsset(entity);
 
 		componentsWnd.RefreshEntityTree();
 		return;
@@ -5797,6 +5852,7 @@ void EditorComponent::Open(std::string filename)
 		sprite.anim.repeatable = true;
 		scene.transforms.Create(entity).Translate(XMFLOAT3(0, 2, 0));
 		scene.names.Create(entity) = wi::helper::GetFileNameFromPath(filename);
+		recordAsset(entity);
 		componentsWnd.RefreshEntityTree();
 		return;
 	}
@@ -5813,7 +5869,11 @@ void EditorComponent::Open(std::string filename)
 		if (type == FileType::WISCENE)
 		{
 			pixelwolf::Register(*scene);
-			wi::scene::LoadModel(*scene, filename);
+			wi::Archive archive(filename, true);
+			if (!archive.IsOpen())
+				return;
+			scene->Serialize(archive);
+			scene->Update(0);
 		}
 		else if (type == FileType::OBJ)
 		{
@@ -5834,40 +5894,70 @@ void EditorComponent::Open(std::string filename)
 
 		wi::eventhandler::Subscribe_Once(wi::eventhandler::EVENT_THREAD_SAFE_POINT, [=] (uint64_t userdata) {
 
-			// Get the target scene (the one that was selected when Open was triggered)
-			// If it was closed during loading, a new empty tab is created as fallback
-			EditorScene& target_editorscene = GetOrCreateEditorSceneForLoading(target_scene_id);
-			wi::scene::Scene& target_scene = target_editorscene.scene;
-
-			const size_t camera_count_prev = target_scene.cameras.GetCount();
-			const size_t transform_count_prev = target_scene.transforms.GetCount();
-
-			if (type == FileType::WISCENE && target_editorscene.path.empty())
+			auto* target = FindEditorSceneByID(target_scene_id);
+			if (!target)
+				return; // Tab closed during import.
+			auto& target_editorscene = *target;
+			Scene& target_scene = target->scene;
+			wi::unordered_set<Entity> ids;
+			scene->FindAllEntities(ids);
+			if (ids.empty() && type != FileType::WISCENE)
 			{
-				target_editorscene.path = filename;
+				PostSaveText("No objects imported: ", filename);
+				return;
 			}
-
-			target_scene.Merge(*scene);
-
-			// Place the imported model in front of the camera:
-			if (type != FileType::WISCENE && generalWnd.placeInFrontOfCameraCheckBox.GetCheck())
+			wi::unordered_set<Entity> existing;
+			if (type == FileType::WISCENE && !merge && !placing)
+				target_scene.FindAllEntities(existing);
+			const bool opening = type == FileType::WISCENE && !merge && !placing &&
+				target->path.empty() && !target->has_unsaved_changes && existing.empty() && target->history.empty();
+			const size_t camera_count_prev = target_scene.cameras.GetCount();
+			Entity root = INVALID_ENTITY;
+			if (opening)
+				target->path = filename;
+			else
 			{
-				// Imported models always have a root transform entity
-				if (transform_count_prev < target_scene.transforms.GetCount())
+				if (ids.empty())
+					return;
+				wi::vector<Entity> roots;
+				for (Entity id : scene->transforms.GetEntityArray())
+					if (!scene->hierarchy.Contains(id))
+						roots.push_back(id);
+				if (placing && roots.size() > 1)
 				{
-					const Entity rootEntity = target_scene.transforms.GetEntity(transform_count_prev);
-					TransformComponent* transform = target_scene.transforms.GetComponent(rootEntity);
-					if (transform != nullptr)
-					{
-						transform->translation_local = GetPositionInFrontOfCamera();
-						transform->SetDirty();
-					}
+					root = scene->Entity_CreateTransform(wi::helper::GetFileNameFromPath(filename));
+					ids.insert(root);
+					for (Entity id : roots)
+						scene->Component_Attach(id, root, true);
 				}
+				else if (!roots.empty())
+					root = roots.front();
+				if (root != INVALID_ENTITY && (placing ||
+					(type != FileType::WISCENE && generalWnd.placeInFrontOfCameraCheckBox.GetCheck())))
+				{
+					auto transform = scene->transforms.GetComponent(root);
+					transform->translation_local = destination;
+					transform->SetDirty();
+				}
+				// Store all imported entities once, including unparented meshes and materials.
+				auto& history = AdvanceHistory(*target, false);
+				wi::vector<Entity> imported;
+				for (Entity id : ids)
+					imported.push_back(id);
+				history << HISTORYOP_IMPORT << imported;
+				EntitySerializer seri;
+				scene->componentLibrary.Serialize(history, seri);
+			}
+			target_scene.Merge(*scene);
+			if (root != INVALID_ENTITY && target == &GetCurrentEditorScene())
+			{
+				ClearSelected();
+				AddSelected(root);
 			}
 
 			// Detect when the new scene contains a new camera, and snap the camera onto it:
 			const size_t camera_count = target_scene.cameras.GetCount();
-			if (camera_count > 0 && camera_count > camera_count_prev)
+			if (opening && camera_count > camera_count_prev)
 			{
 				const Entity entity = target_scene.cameras.GetEntity(camera_count_prev);
 				if (entity != INVALID_ENTITY)
@@ -5904,8 +5994,6 @@ void EditorComponent::Open(std::string filename)
 			componentsWnd.weatherWnd.UpdateData();
 			componentsWnd.RefreshEntityTree();
 
-			target_editorscene.has_unsaved_changes = false;
-			RefreshSceneList();
 
 			wi::backlog::post("[Editor] finished loading model: " + filename);
 		});
@@ -5987,6 +6075,11 @@ void EditorComponent::Save(const std::string& filename)
 
 			scene.Serialize(archive);
 
+			if (type == FileType::WISCENE && !pixelwolf::SaveSceneArchive(archive, filename))
+			{
+				PostSaveText("Save failed: ", filename);
+				return;
+			}
 			if (dump_to_header)
 			{
 				archive.SaveHeaderFile(filename, wi::helper::RemoveExtension(wi::helper::GetFileNameFromPath(filename)));
@@ -6007,6 +6100,11 @@ void EditorComponent::Save(const std::string& filename)
 		ExportModel_GLTF(filename, GetCurrentScene());
 	}
 
+	if (type != FileType::WISCENE)
+	{
+		PostSaveText("Exported: ", filename);
+		return;
+	}
 	GetCurrentEditorScene().path = filename;
 	GetCurrentEditorScene().has_unsaved_changes = false;
 	RefreshSceneList();
@@ -6022,6 +6120,7 @@ void EditorComponent::SaveAs()
 	// also set and reset by Save()
 	save_in_progress = true;
 
+	const auto targetId = GetCurrentEditorScene().id;
 	wi::helper::FileDialogParams params;
 	params.type = wi::helper::FileDialogParams::SAVE;
 	params.description = "Wicked Scene (.wiscene) | GLTF Model (.gltf) | GLTF Binary Model (.glb) | C++ code (.h,.cpp)";
@@ -6034,6 +6133,12 @@ void EditorComponent::SaveAs()
 		wi::eventhandler::Subscribe_Once(wi::eventhandler::EVENT_THREAD_SAFE_POINT, [=](uint64_t userdata) {
 			auto extension = wi::helper::toUpper(wi::helper::GetExtensionFromFileName(fileName));
 			std::string filename = (!extension.compare("GLTF") || !extension.compare("GLB") || !extension.compare("H") || !extension.compare("CPP")) ? fileName : wi::helper::ForceExtension(fileName, params.extensions.front());
+			if (GetCurrentEditorScene().id != targetId)
+			{
+				save_in_progress = false;
+				PostSaveText("Save cancelled because the active tab changed.");
+				return;
+			}
 			Save(filename);
 		});
 	}, [this]() { save_in_progress = false; });
@@ -6980,7 +7085,10 @@ void EditorComponent::RefreshSceneList()
 			componentsWnd.gaussiansplatWnd.SetEntity(wi::ecs::INVALID_ENTITY);
 
 			componentsWnd.RefreshEntityTree();
-			ResetHistory();
+			scenes[i]->history.clear();
+			scenes[i]->historyPos = -1;
+			scenes[i]->has_unsaved_changes = false;
+			scenes[i]->id = next_scene_id++; // discard pending loads even for the last tab
 			scenes[i]->path.clear();
 			scenes[i]->untitled_camera_reset_once = false;
 
@@ -7060,15 +7168,19 @@ bool EditorComponent::CheckUnsavedChanges(int scene_index)
 		// User wants to save
 		if (editorscene.path.empty())
 		{
-			// Need to prompt for save location
+			// The file picker is asynchronous. Keep the scene until the save succeeds.
+			if (scene_index != current_scene)
+				SetCurrentScene(scene_index);
 			SaveAs();
-			return true;
+			return false;
 		}
 		else
 		{
 			// Save to existing path
+			if (scene_index != current_scene)
+				SetCurrentScene(scene_index);
 			Save(editorscene.path);
-			return true;
+			return !editorscene.has_unsaved_changes;
 		}
 	}
 	else if (result == wi::helper::MessageBoxResult::No)

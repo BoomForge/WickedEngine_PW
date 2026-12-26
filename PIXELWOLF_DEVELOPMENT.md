@@ -4,9 +4,9 @@ Personal Linux/Vulkan game editor based on Wicked Editor. The first playable tes
 
 ## Current direction
 
-Gameplay development is paused. Preserve the component framework, first-person controller, inspector, test room and Play/Stop. Do not add gameplay features until explicitly instructed. The [artist workflow audit, layout and roadmap](PIXELWOLF_EDITOR_AUDIT.md) await approval before substantial interface work.
+Gameplay development is paused. Preserve the component framework, first-person controller, inspector, test room and Play/Stop. Do not add gameplay features until explicitly instructed. The [artist workflow audit, layout and roadmap](PIXELWOLF_EDITOR_AUDIT.md) are approved for implementation.
 
-Completed milestones on pixelwolf-editor include the native baseline and scripts (a73bbb32), gameplay and scene integration (f807a8be), launcher and documentation (ee8c7249), and visible test room and Play controls (f5d52e80). The subsequent audit covered startup through scene reuse and reproduced a merge that cleared unsaved state without adding history. Save before merging and use Save As afterward. No interface or runtime changes were made during the audit.
+Completed milestones on pixelwolf-editor include the native baseline and scripts (a73bbb32), gameplay and scene integration (f807a8be), launcher and documentation (ee8c7249), and visible test room and Play controls (f5d52e80). The subsequent audit covered startup through scene reuse and reproduced a merge that cleared unsaved state without adding history. The first approved milestone fixes the merge and records one undo step per import. The native regression run verified relative scene paths, undo and redo, missing input, failed writes, background tab merges and save/reopen. Save As keeps the tab open pending confirmation. Close it again after saving.
 
 ## Build and launch
 
