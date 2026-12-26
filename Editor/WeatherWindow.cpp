@@ -1,9 +1,81 @@
 #include "stdafx.h"
 #include "WeatherWindow.h"
+#include "ArtistHistory.h"
+#include "WorldHistory.h"
 
 using namespace wi::ecs;
 using namespace wi::scene;
 using namespace wi::graphics;
+
+namespace
+{
+	void RefreshEnvironment(Scene& scene)
+	{
+		scene.ocean = {};
+		for (size_t i = 0; i < scene.probes.GetCount(); ++i)
+			scene.probes[i].SetDirty();
+	}
+
+	// Keep resources as well as names for presets and map changes.
+	struct WeatherState
+	{
+		Entity id;
+		WeatherComponent weather;
+		bool SameTargets(const WeatherState& other) const { return id == other.id; }
+		static void Restore(Scene& scene, const WeatherState& state)
+		{
+			if (auto* target = scene.weathers.GetComponent(state.id))
+			{
+				*target = state.weather;
+				RefreshEnvironment(scene);
+			}
+		}
+	};
+
+	auto WeatherAction(WeatherWindow& window, std::function<void(wi::gui::EventArgs)> edit)
+	{
+		return [&window, edit, gesture = pixelwolf::WorldGesture<WeatherState>{}](wi::gui::EventArgs args) mutable {
+			gesture.BeginSample();
+			auto* target = window.editor->GetCurrentScene().weathers.GetComponent(window.entity);
+			if (!target)
+				return;
+			WeatherState before{window.entity, *target};
+			edit(args);
+			gesture.Commit(*window.editor, std::move(before), {window.entity, *target}, WeatherState::Restore);
+		};
+	}
+
+	// Most controls edit a single scalar. Store it in the component's units,
+	// including sky rotation in radians, and replay the same ocean reset.
+	enum class ScalarMode { Direct, Degrees, RebuildOcean };
+	template<ScalarMode mode = ScalarMode::Direct, typename Field>
+	auto WeatherScalar(WeatherWindow& window, Field field)
+	{
+		static_assert(std::is_empty_v<Field>);
+		static const auto access = field;
+		return [&window, gesture = pixelwolf::SliderGesture{}](wi::gui::EventArgs args) mutable {
+			auto* target = window.editor->GetCurrentScene().weathers.GetComponent(window.entity);
+			if (!target)
+				return;
+			auto& current = access(*target);
+			float value = args.fValue;
+			if constexpr (std::is_integral_v<std::remove_reference_t<decltype(current)>>)
+				value = float(args.iValue);
+			else if constexpr (mode == ScalarMode::Degrees)
+				value = wi::math::DegreesToRadians(value);
+
+			gesture.Apply(*window.editor, [](Scene& scene, Entity id, float v) {
+				if (auto* weather = scene.weathers.GetComponent(id))
+				{
+					auto& dest = access(*weather);
+					dest = static_cast<std::remove_reference_t<decltype(dest)>>(v);
+					if constexpr (mode == ScalarMode::RebuildOcean)
+						scene.ocean = {};
+				}
+			}, value, {window.entity}, {float(current)});
+		};
+	}
+}
 
 void WeatherWindow::Create(EditorComponent* _editor)
 {
@@ -42,12 +114,18 @@ void WeatherWindow::Create(EditorComponent* _editor)
 		Scene& scene = editor->GetCurrentScene();
 		if (!scene.weathers.Contains(entity))
 			return;
-		size_t current = scene.weathers.GetIndex(entity);
+		const size_t current = scene.weathers.GetIndex(entity);
+		if (current == 0)
+			return;
+		editor->AdvanceHistory() << EditorComponent::HISTORYOP_WORLD;
+		editor->GetCurrentEditorScene().history.back().restoreWorld = [id = entity, current](Scene& target, bool undo) {
+			if (!target.weathers.Contains(id) || current >= target.weathers.GetCount())
+				return;
+			target.weathers.MoveItem(target.weathers.GetIndex(id), undo ? current : 0);
+			RefreshEnvironment(target);
+		};
 		scene.weathers.MoveItem(current, 0);
-
-		// Also, we invalidate all environment probes to reflect the sky changes.
-		InvalidateProbes();
-
+		RefreshEnvironment(scene);
 		});
 	AddWidget(&primaryButton);
 
@@ -71,7 +149,7 @@ void WeatherWindow::Create(EditorComponent* _editor)
 	colorPicker.SetPos(XMFLOAT2(mod_x, y += step));
 	colorPicker.SetVisible(false);
 	colorPicker.SetEnabled(true);
-	colorPicker.OnColorChanged([this](wi::gui::EventArgs args) {
+	colorPicker.OnColorChanged(WeatherAction(*this, [this](wi::gui::EventArgs args) {
 		auto& weather = GetWeather();
 		switch (colorComboBox.GetSelected())
 		{
@@ -107,7 +185,7 @@ void WeatherWindow::Create(EditorComponent* _editor)
 			weather.rain_color = args.color.toFloat4();
 			break;
 		}
-		});
+		}));
 	AddWidget(&colorPicker);
 
 	y += colorPicker.GetScale().y + 5;
@@ -120,417 +198,331 @@ void WeatherWindow::Create(EditorComponent* _editor)
 	overrideFogColorCheckBox.SetTooltip("If enabled, the fog color will be always taken from Horizon Color, even if the sky is realistic");
 	overrideFogColorCheckBox.SetSize(XMFLOAT2(hei, hei));
 	overrideFogColorCheckBox.SetPos(XMFLOAT2(x, y));
-	overrideFogColorCheckBox.OnClick([this](wi::gui::EventArgs args) {
+	overrideFogColorCheckBox.OnClick(WeatherAction(*this, [this](wi::gui::EventArgs args) {
 		auto& weather = GetWeather();
 		weather.SetOverrideFogColor(args.bValue);
-		});
+		}));
 	AddWidget(&overrideFogColorCheckBox);
 
 	heightFogCheckBox.Create("Height fog: ");
 	heightFogCheckBox.SetSize(XMFLOAT2(hei, hei));
 	heightFogCheckBox.SetPos(XMFLOAT2(x, y));
-	heightFogCheckBox.OnClick([this](wi::gui::EventArgs args) {
+	heightFogCheckBox.OnClick(WeatherAction(*this, [this](wi::gui::EventArgs args) {
 		auto& weather = GetWeather();
 		weather.SetHeightFog(args.bValue);
-		});
+		}));
 	AddWidget(&heightFogCheckBox);
 
 	fogStartSlider.Create(0, 5000, 0, 100000, "Fog Start: ");
 	fogStartSlider.SetSize(XMFLOAT2(wid, hei));
 	fogStartSlider.SetPos(XMFLOAT2(x, y += step));
-	fogStartSlider.OnSlide([this](wi::gui::EventArgs args) {
-		GetWeather().fogStart = args.fValue;
-	});
+	fogStartSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.fogStart; }));
 	AddWidget(&fogStartSlider);
 
 	fogDensitySlider.Create(0, 0.05f, 0.01f, 10000, "Fog Density: ");
 	fogDensitySlider.SetSize(XMFLOAT2(wid, hei));
 	fogDensitySlider.SetPos(XMFLOAT2(x, y += step));
-	fogDensitySlider.OnSlide([this](wi::gui::EventArgs args) {
-		GetWeather().fogDensity = args.fValue;
-	});
+	fogDensitySlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.fogDensity; }));
 	AddWidget(&fogDensitySlider);
 
 	fogHeightStartSlider.Create(-100, 100, 1, 10000, "Fog Height Start: ");
 	fogHeightStartSlider.SetSize(XMFLOAT2(wid, hei));
 	fogHeightStartSlider.SetPos(XMFLOAT2(x, y += step));
-	fogHeightStartSlider.OnSlide([this](wi::gui::EventArgs args) {
-		GetWeather().fogHeightStart = args.fValue;
-		});
+	fogHeightStartSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.fogHeightStart; }));
 	AddWidget(&fogHeightStartSlider);
 
 	fogHeightEndSlider.Create(-100, 100, 3, 10000, "Fog Height End: ");
 	fogHeightEndSlider.SetSize(XMFLOAT2(wid, hei));
 	fogHeightEndSlider.SetPos(XMFLOAT2(x, y += step));
-	fogHeightEndSlider.OnSlide([this](wi::gui::EventArgs args) {
-		GetWeather().fogHeightEnd = args.fValue;
-		});
+	fogHeightEndSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.fogHeightEnd; }));
 	AddWidget(&fogHeightEndSlider);
 
 	gravitySlider.Create(-20, 20, -10, 10000, "Gravity: ");
 	gravitySlider.SetTooltip("Set the gravity factor on Y (vertical) axis for physics.");
 	gravitySlider.SetSize(XMFLOAT2(wid, hei));
 	gravitySlider.SetPos(XMFLOAT2(x, y += step));
-	gravitySlider.OnSlide([this](wi::gui::EventArgs args) {
-		GetWeather().gravity.y = args.fValue;
-		});
+	gravitySlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.gravity.y; }));
 	AddWidget(&gravitySlider);
 
 	windSpeedSlider.Create(0.0f, 4.0f, 1.0f, 10000, "Wind Speed: ");
 	windSpeedSlider.SetSize(XMFLOAT2(wid, hei));
 	windSpeedSlider.SetPos(XMFLOAT2(x, y += step));
-	windSpeedSlider.OnSlide([this](wi::gui::EventArgs args) {
-		GetWeather().windSpeed = args.fValue;
-	});
+	windSpeedSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.windSpeed; }));
 	AddWidget(&windSpeedSlider);
 
 	windMagnitudeSlider.Create(0.0f, 0.2f, 0.0f, 10000, "Wind Magnitude: ");
 	windMagnitudeSlider.SetSize(XMFLOAT2(wid, hei));
 	windMagnitudeSlider.SetPos(XMFLOAT2(x, y += step));
-	windMagnitudeSlider.OnSlide([this](wi::gui::EventArgs args) {
+	windMagnitudeSlider.OnSlide(WeatherAction(*this, [this](wi::gui::EventArgs args) {
 		UpdateWind();
-		});
+		}));
 	AddWidget(&windMagnitudeSlider);
 
 	windDirectionSlider.Create(0, 1, 0, 10000, "Wind Direction: ");
 	windDirectionSlider.SetSize(XMFLOAT2(wid, hei));
 	windDirectionSlider.SetPos(XMFLOAT2(x, y += step));
-	windDirectionSlider.OnSlide([this](wi::gui::EventArgs args) {
+	windDirectionSlider.OnSlide(WeatherAction(*this, [this](wi::gui::EventArgs args) {
 		UpdateWind();
-	});
+	}));
 	AddWidget(&windDirectionSlider);
 
 	windWaveSizeSlider.Create(0, 1, 0, 10000, "Wind Wave Size: ");
 	windWaveSizeSlider.SetSize(XMFLOAT2(wid, hei));
 	windWaveSizeSlider.SetPos(XMFLOAT2(x, y += step));
-	windWaveSizeSlider.OnSlide([this](wi::gui::EventArgs args) {
-		GetWeather().windWaveSize = args.fValue;
-	});
+	windWaveSizeSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.windWaveSize; }));
 	AddWidget(&windWaveSizeSlider);
 
 	windRandomnessSlider.Create(0, 10, 5, 10000, "Wind Randomness: ");
 	windRandomnessSlider.SetSize(XMFLOAT2(wid, hei));
 	windRandomnessSlider.SetPos(XMFLOAT2(x, y += step));
-	windRandomnessSlider.OnSlide([this](wi::gui::EventArgs args) {
-		GetWeather().windRandomness = args.fValue;
-	});
+	windRandomnessSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.windRandomness; }));
 	AddWidget(&windRandomnessSlider);
 
 	skyExposureSlider.Create(0, 4, 1, 10000, "Sky Exposure: ");
 	skyExposureSlider.SetSize(XMFLOAT2(wid, hei));
 	skyExposureSlider.SetPos(XMFLOAT2(x, y += step));
-	skyExposureSlider.OnSlide([this](wi::gui::EventArgs args) {
-		GetWeather().skyExposure = args.fValue;
-		});
+	skyExposureSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.skyExposure; }));
 	AddWidget(&skyExposureSlider);
 
 	starsSlider.Create(0, 1, 0.5f, 10000, "Stars: ");
 	starsSlider.SetTooltip("Amount of stars in the night sky (0 to disable). \nIt will only work with the realistic sky enabled. \nThey will be more visible at night time.");
 	starsSlider.SetSize(XMFLOAT2(wid, hei));
 	starsSlider.SetPos(XMFLOAT2(x, y += step));
-	starsSlider.OnSlide([this](wi::gui::EventArgs args) {
-		GetWeather().stars = args.fValue;
-		});
+	starsSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.stars; }));
 	AddWidget(&starsSlider);
 
 	skyRotationSlider.Create(0, 360, 0, 10000, "Sky Texture Rotation: ");
 	skyRotationSlider.SetTooltip("Rotate the sky texture horizontally. (If using a sky texture)");
 	skyRotationSlider.SetSize(XMFLOAT2(wid, hei));
 	skyRotationSlider.SetPos(XMFLOAT2(x, y += step));
-	skyRotationSlider.OnSlide([this](wi::gui::EventArgs args) {
-		GetWeather().sky_rotation = wi::math::DegreesToRadians(args.fValue);
-		});
+	skyRotationSlider.OnSlide(WeatherScalar<ScalarMode::Degrees>(*this, [](WeatherComponent& w) -> auto& { return w.sky_rotation; }));
 	AddWidget(&skyRotationSlider);
 
 	rainAmountSlider.Create(0, 1, 0, 10000, "Rain Amount: ");
 	rainAmountSlider.SetTooltip("Set the amount of rain effect. 0 = disabled, 1 = heavy rain");
 	rainAmountSlider.SetSize(XMFLOAT2(wid, hei));
 	rainAmountSlider.SetPos(XMFLOAT2(x, y += step));
-	rainAmountSlider.OnSlide([this](wi::gui::EventArgs args) {
-		GetWeather().rain_amount = args.fValue;
-		});
+	rainAmountSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.rain_amount; }));
 	AddWidget(&rainAmountSlider);
 
 	rainLengthSlider.Create(0, 0.1f, 0, 10000, "Rain Length: ");
 	rainLengthSlider.SetTooltip("The elongation of rain particles in the direction of their motion.");
 	rainLengthSlider.SetSize(XMFLOAT2(wid, hei));
 	rainLengthSlider.SetPos(XMFLOAT2(x, y += step));
-	rainLengthSlider.OnSlide([this](wi::gui::EventArgs args) {
-		GetWeather().rain_length = args.fValue;
-		});
+	rainLengthSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.rain_length; }));
 	AddWidget(&rainLengthSlider);
 
 	rainSpeedSlider.Create(0, 2, 0, 10000, "Rain Speed: ");
 	rainSpeedSlider.SetTooltip("The downward speed of rain particles. The final speed will be modulated by the wind direction and speed as well.");
 	rainSpeedSlider.SetSize(XMFLOAT2(wid, hei));
 	rainSpeedSlider.SetPos(XMFLOAT2(x, y += step));
-	rainSpeedSlider.OnSlide([this](wi::gui::EventArgs args) {
-		GetWeather().rain_speed = args.fValue;
-		});
+	rainSpeedSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.rain_speed; }));
 	AddWidget(&rainSpeedSlider);
 
 	rainScaleSlider.Create(0.005f, 0.1f, 0, 10000, "Rain Scale: ");
 	rainScaleSlider.SetTooltip("The overall size of rain particles.");
 	rainScaleSlider.SetSize(XMFLOAT2(wid, hei));
 	rainScaleSlider.SetPos(XMFLOAT2(x, y += step));
-	rainScaleSlider.OnSlide([this](wi::gui::EventArgs args) {
-		GetWeather().rain_scale = args.fValue;
-		});
+	rainScaleSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.rain_scale; }));
 	AddWidget(&rainScaleSlider);
 
 	rainSplashScaleSlider.Create(0, 1, 0, 10000, "Rain Splash Scale: ");
 	rainSplashScaleSlider.SetTooltip("The size of rain particles when they hit the ground.");
 	rainSplashScaleSlider.SetSize(XMFLOAT2(wid, hei));
 	rainSplashScaleSlider.SetPos(XMFLOAT2(x, y += step));
-	rainSplashScaleSlider.OnSlide([this](wi::gui::EventArgs args) {
-		GetWeather().rain_splash_scale = args.fValue;
-		});
+	rainSplashScaleSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.rain_splash_scale; }));
 	AddWidget(&rainSplashScaleSlider);
 
 	realisticskyCheckBox.Create("Realistic sky: ");
 	realisticskyCheckBox.SetTooltip("Physically based sky rendering model.\nNote that realistic sky requires a sun (directional light) to be visible.");
 	realisticskyCheckBox.SetSize(XMFLOAT2(hei, hei));
 	realisticskyCheckBox.SetPos(XMFLOAT2(x, y += step));
-	realisticskyCheckBox.OnClick([this](wi::gui::EventArgs args) {
+	realisticskyCheckBox.OnClick(WeatherAction(*this, [this](wi::gui::EventArgs args) {
 		auto& weather = GetWeather();
 		weather.SetRealisticSky(args.bValue);
-		});
+		}));
 	AddWidget(&realisticskyCheckBox);
 
 	aerialperspectiveCheckBox.Create("Aerial Perspective: ");
 	aerialperspectiveCheckBox.SetTooltip("Additional calculations for realistic sky to enable atmospheric effects for objects and other drawn effects.");
 	aerialperspectiveCheckBox.SetSize(XMFLOAT2(hei, hei));
 	aerialperspectiveCheckBox.SetPos(XMFLOAT2(x, y += step));
-	aerialperspectiveCheckBox.OnClick([this](wi::gui::EventArgs args) {
+	aerialperspectiveCheckBox.OnClick(WeatherAction(*this, [this](wi::gui::EventArgs args) {
 		auto& weather = GetWeather();
 		weather.SetRealisticSkyAerialPerspective(args.bValue);
-		});
+		}));
 	AddWidget(&aerialperspectiveCheckBox);
 
 	realisticskyHighQualityCheckBox.Create("High Quality Sky: ");
 	realisticskyHighQualityCheckBox.SetTooltip("Skip LUT for more accurate sky and aerial perspective. This also enables shadowmaps to affect sky calculations. \nNote: For volumetric shadows to be visible, increase shadowmap boundary and/or enable cloud shadows.");
 	realisticskyHighQualityCheckBox.SetSize(XMFLOAT2(hei, hei));
 	realisticskyHighQualityCheckBox.SetPos(XMFLOAT2(x, y += step));
-	realisticskyHighQualityCheckBox.OnClick([this](wi::gui::EventArgs args) {
+	realisticskyHighQualityCheckBox.OnClick(WeatherAction(*this, [this](wi::gui::EventArgs args) {
 		auto& weather = GetWeather();
 		weather.SetRealisticSkyHighQuality(args.bValue);
-		});
+		}));
 	AddWidget(&realisticskyHighQualityCheckBox);
 
 	realisticskyReceiveShadowCheckBox.Create("Sky Receive Shadow: ");
 	realisticskyReceiveShadowCheckBox.SetTooltip("Realistic sky to recieve shadow from objects with shadow maps.");
 	realisticskyReceiveShadowCheckBox.SetSize(XMFLOAT2(hei, hei));
 	realisticskyReceiveShadowCheckBox.SetPos(XMFLOAT2(x, y += step));
-	realisticskyReceiveShadowCheckBox.OnClick([this](wi::gui::EventArgs args) {
+	realisticskyReceiveShadowCheckBox.OnClick(WeatherAction(*this, [this](wi::gui::EventArgs args) {
 		auto& weather = GetWeather();
 		weather.SetRealisticSkyReceiveShadow(args.bValue);
-		});
+		}));
 	AddWidget(&realisticskyReceiveShadowCheckBox);
 
 	volumetricCloudsCheckBox.Create("Volumetric Clouds: ");
 	volumetricCloudsCheckBox.SetTooltip("Enable volumetric cloud rendering, which is separate from the simple cloud parameters.");
 	volumetricCloudsCheckBox.SetSize(XMFLOAT2(hei, hei));
 	volumetricCloudsCheckBox.SetPos(XMFLOAT2(x, y += step));
-	volumetricCloudsCheckBox.OnClick([this](wi::gui::EventArgs args) {
+	volumetricCloudsCheckBox.OnClick(WeatherAction(*this, [this](wi::gui::EventArgs args) {
 		auto& weather = GetWeather();
 		weather.SetVolumetricClouds(args.bValue);
-		});
+		}));
 	AddWidget(&volumetricCloudsCheckBox);
 
 	volumetricCloudsReceiveShadowCheckBox.Create("Cloud Receive Shadow: ");
 	volumetricCloudsReceiveShadowCheckBox.SetTooltip("Clouds to recieve shadow from objects with shadow maps.");
 	volumetricCloudsReceiveShadowCheckBox.SetSize(XMFLOAT2(hei, hei));
 	volumetricCloudsReceiveShadowCheckBox.SetPos(XMFLOAT2(x, y += step));
-	volumetricCloudsReceiveShadowCheckBox.OnClick([this](wi::gui::EventArgs args) {
+	volumetricCloudsReceiveShadowCheckBox.OnClick(WeatherAction(*this, [this](wi::gui::EventArgs args) {
 		auto& weather = GetWeather();
 		weather.SetVolumetricCloudsReceiveShadow(args.bValue);
-		});
+		}));
 	AddWidget(&volumetricCloudsReceiveShadowCheckBox);
 
 	volumetricCloudsCastShadowCheckBox.Create("Cast Shadow: ");
 	volumetricCloudsCastShadowCheckBox.SetTooltip("Compute shadows for volumetric clouds that will be used for geometry and lighting.");
 	volumetricCloudsCastShadowCheckBox.SetSize(XMFLOAT2(hei, hei));
 	volumetricCloudsCastShadowCheckBox.SetPos(XMFLOAT2(x, y += step));
-	volumetricCloudsCastShadowCheckBox.OnClick([this](wi::gui::EventArgs args) {
+	volumetricCloudsCastShadowCheckBox.OnClick(WeatherAction(*this, [this](wi::gui::EventArgs args) {
 		auto& weather = GetWeather();
 		weather.SetVolumetricCloudsCastShadow(args.bValue);
-		});
+		}));
 	AddWidget(&volumetricCloudsCastShadowCheckBox);
 
 	cloudStartHeightSlider.Create(500.0f, 2500.0f, 1500.0f, 1000.0f, "Cloud start height: ");
 	cloudStartHeightSlider.SetTooltip("This tells how many meters above the surface the cloud system should appear");
 	cloudStartHeightSlider.SetSize(XMFLOAT2(wid, hei));
 	cloudStartHeightSlider.SetPos(XMFLOAT2(x, y += step));
-	cloudStartHeightSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.cloudStartHeight = args.fValue;
-		});
+	cloudStartHeightSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.cloudStartHeight; }));
 	AddWidget(&cloudStartHeightSlider);
 
 	cloudThicknessSlider.Create(0.0f, 8000.0f, 5000.0f, 1000.0f, "Cloud thickness: ");
 	cloudThicknessSlider.SetTooltip("Specify the cloud system thickness, so from the start height plus additional thickness on top");
 	cloudThicknessSlider.SetSize(XMFLOAT2(wid, hei));
 	cloudThicknessSlider.SetPos(XMFLOAT2(x, y += step));
-	cloudThicknessSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.cloudThickness = args.fValue;
-		});
+	cloudThicknessSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.cloudThickness; }));
 	AddWidget(&cloudThicknessSlider);
 
 	skewAlongWindDirectionFirstSlider.Create(0.0f, 2000.0f, 700.0f, 1000.0f, "Skew noise 1: ");
 	skewAlongWindDirectionFirstSlider.SetTooltip("Adjust the skew on noise alone");
 	skewAlongWindDirectionFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	skewAlongWindDirectionFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	skewAlongWindDirectionFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.skewAlongWindDirection = args.fValue;
-		});
+	skewAlongWindDirectionFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.skewAlongWindDirection; }));
 	AddWidget(&skewAlongWindDirectionFirstSlider);
 
 	totalNoiseScaleFirstSlider.Create(0.0f, 0.002f, 0.0006f, 1000.0f, "Total noise scale 1: ");
 	totalNoiseScaleFirstSlider.SetTooltip("Total scale adjusts base noise, detail noise and curl noise");
 	totalNoiseScaleFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	totalNoiseScaleFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	totalNoiseScaleFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.totalNoiseScale = args.fValue;
-		});
+	totalNoiseScaleFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.totalNoiseScale; }));
 	AddWidget(&totalNoiseScaleFirstSlider);
 
 	curlScaleFirstSlider.Create(0.0f, 1.0f, 0.3f, 1000.0f, "Curl scale 1: ");
 	curlScaleFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	curlScaleFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	curlScaleFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.curlScale = args.fValue;
-		});
+	curlScaleFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.curlScale; }));
 	AddWidget(&curlScaleFirstSlider);
 
 	curlNoiseHeightFractionFirstSlider.Create(0.0f, 25.0f, 5.0f, 1000.0f, "Curl height 1: ");
 	curlNoiseHeightFractionFirstSlider.SetTooltip("Higher values pulls the curl more towards bottom");
 	curlNoiseHeightFractionFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	curlNoiseHeightFractionFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	curlNoiseHeightFractionFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.curlNoiseHeightFraction = args.fValue;
-		});
+	curlNoiseHeightFractionFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.curlNoiseHeightFraction; }));
 	AddWidget(&curlNoiseHeightFractionFirstSlider);
 
 	curlNoiseModifierFirstSlider.Create(0.0f, 1000.0f, 500.0f, 1000.0f, "Curl modifier 1: ");
 	curlNoiseModifierFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	curlNoiseModifierFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	curlNoiseModifierFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.curlNoiseModifier = args.fValue;
-		});
+	curlNoiseModifierFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.curlNoiseModifier; }));
 	AddWidget(&curlNoiseModifierFirstSlider);
 
 	detailScaleFirstSlider.Create(0.0f, 5.0f, 4.0f, 1000.0f, "Detail scale 1: ");
 	detailScaleFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	detailScaleFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	detailScaleFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.detailScale = args.fValue;
-		});
+	detailScaleFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.detailScale; }));
 	AddWidget(&detailScaleFirstSlider);
 
 	detailNoiseHeightFractionFirstSlider.Create(0.0f, 25.0f, 10.0f, 1000.0f, "Detail height 1: ");
 	detailNoiseHeightFractionFirstSlider.SetTooltip("Higher values pulls the detail more towards bottom");
 	detailNoiseHeightFractionFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	detailNoiseHeightFractionFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	detailNoiseHeightFractionFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.detailNoiseHeightFraction = args.fValue;
-		});
+	detailNoiseHeightFractionFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.detailNoiseHeightFraction; }));
 	AddWidget(&detailNoiseHeightFractionFirstSlider);
 
 	detailNoiseModifierFirstSlider.Create(0.0f, 1.0f, 0.3f, 1000.0f, "Detail modifier 1: ");
 	detailNoiseModifierFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	detailNoiseModifierFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	detailNoiseModifierFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.detailNoiseModifier = args.fValue;
-		});
+	detailNoiseModifierFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.detailNoiseModifier; }));
 	AddWidget(&detailNoiseModifierFirstSlider);
 
 	skewAlongCoverageWindDirectionFirstSlider.Create(0.0f, 3500.0f, 2500.0f, 1000.0f, "Skew coverage 1: ");
 	skewAlongCoverageWindDirectionFirstSlider.SetTooltip("This pulls the entire clouds towards the wind direction along height");
 	skewAlongCoverageWindDirectionFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	skewAlongCoverageWindDirectionFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	skewAlongCoverageWindDirectionFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.skewAlongCoverageWindDirection = args.fValue;
-		});
+	skewAlongCoverageWindDirectionFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.skewAlongCoverageWindDirection; }));
 	AddWidget(&skewAlongCoverageWindDirectionFirstSlider);
 
 	weatherScaleFirstSlider.Create(0.0f, 0.0001f, 0.000025f, 1000.0f, "Weather scale 1: ");
 	weatherScaleFirstSlider.SetTooltip("Scales the weather map that controls coverage, type and rain");
 	weatherScaleFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	weatherScaleFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	weatherScaleFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.weatherScale = args.fValue;
-		});
+	weatherScaleFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.weatherScale; }));
 	AddWidget(&weatherScaleFirstSlider);
 
 	coverageAmountFirstSlider.Create(0.0f, 10.0f, 1.0f, 1000.0f, "Coverage amount 1: ");
 	coverageAmountFirstSlider.SetTooltip("Adjust the coverage amount from the weather map");
 	coverageAmountFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	coverageAmountFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	coverageAmountFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.coverageAmount = args.fValue;
-		});
+	coverageAmountFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.coverageAmount; }));
 	AddWidget(&coverageAmountFirstSlider);
 
 	coverageMinimumFirstSlider.Create(0.0f, 1.0f, 0.0f, 1000.0f, "Coverage minimum 1: ");
 	coverageMinimumFirstSlider.SetTooltip("Adjust the minimum amount from the weather map");
 	coverageMinimumFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	coverageMinimumFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	coverageMinimumFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.coverageMinimum = args.fValue;
-		});
+	coverageMinimumFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.coverageMinimum; }));
 	AddWidget(&coverageMinimumFirstSlider);
 
 	typeAmountFirstSlider.Create(0.0f, 10.0f, 1.0f, 1000.0f, "Type amount 1: ");
 	typeAmountFirstSlider.SetTooltip("Adjust the type amount from the weather map");
 	typeAmountFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	typeAmountFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	typeAmountFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.typeAmount = args.fValue;
-		});
+	typeAmountFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.typeAmount; }));
 	AddWidget(&typeAmountFirstSlider);
 
 	typeMinimumFirstSlider.Create(0.0f, 1.0f, 0.0f, 1000.0f, "Type minimum 1: ");
 	typeMinimumFirstSlider.SetTooltip("Adjust the minimum type from the weather map");
 	typeMinimumFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	typeMinimumFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	typeMinimumFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.typeMinimum = args.fValue;
-		});
+	typeMinimumFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.typeMinimum; }));
 	AddWidget(&typeMinimumFirstSlider);
 
 	rainAmountFirstSlider.Create(0.0f, 10.0f, 0.0f, 1000.0f, "Rain amount 1: ");
 	rainAmountFirstSlider.SetTooltip("Adjust the rain amount from the weather map");
 	rainAmountFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	rainAmountFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	rainAmountFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.rainAmount = args.fValue;
-		});
+	rainAmountFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.rainAmount; }));
 	AddWidget(&rainAmountFirstSlider);
 
 	rainMinimumFirstSlider.Create(0.0f, 1.0f, 0.0f, 1000.0f, "Rain minimum 1: ");
 	rainMinimumFirstSlider.SetTooltip("Adjust the minimum rain from the weather map");
 	rainMinimumFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	rainMinimumFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	rainMinimumFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.rainMinimum = args.fValue;
-		});
+	rainMinimumFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.rainMinimum; }));
 	AddWidget(&rainMinimumFirstSlider);
 
 	auto SetupTextFieldComponents4 = [&](wi::gui::TextInputField (&textFields)[4], std::string description, std::string tooltip)
@@ -557,239 +549,155 @@ void WeatherWindow::Create(EditorComponent* _editor)
 	};
 
 	SetupTextFieldComponents4(gradientSmallFirstTextFields, "Gradient small: ", "Control with a gradient where small clouds should appear, based on type 0.0");
-	gradientSmallFirstTextFields[0].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.gradientSmall.x = args.fValue; });
-	gradientSmallFirstTextFields[1].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.gradientSmall.y = args.fValue; });
-	gradientSmallFirstTextFields[2].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.gradientSmall.z = args.fValue; });
-	gradientSmallFirstTextFields[3].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.gradientSmall.w = args.fValue; });
+	gradientSmallFirstTextFields[0].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.gradientSmall.x; }));
+	gradientSmallFirstTextFields[1].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.gradientSmall.y; }));
+	gradientSmallFirstTextFields[2].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.gradientSmall.z; }));
+	gradientSmallFirstTextFields[3].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.gradientSmall.w; }));
 
 	SetupTextFieldComponents4(gradientMediumFirstTextFields, "Gradient medium: ", "Control with a gradient where medium clouds should appear, based on type 0.5");
-	gradientMediumFirstTextFields[0].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.gradientMedium.x = args.fValue; });
-	gradientMediumFirstTextFields[1].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.gradientMedium.y = args.fValue; });
-	gradientMediumFirstTextFields[2].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.gradientMedium.z = args.fValue; });
-	gradientMediumFirstTextFields[3].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.gradientMedium.w = args.fValue; });
+	gradientMediumFirstTextFields[0].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.gradientMedium.x; }));
+	gradientMediumFirstTextFields[1].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.gradientMedium.y; }));
+	gradientMediumFirstTextFields[2].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.gradientMedium.z; }));
+	gradientMediumFirstTextFields[3].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.gradientMedium.w; }));
 	
 	SetupTextFieldComponents4(gradientLargeFirstTextFields, "Gradient large: ", "Control with a gradient where large clouds should appear, based on type 1.0");
-	gradientLargeFirstTextFields[0].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.gradientLarge.x = args.fValue; });
-	gradientLargeFirstTextFields[1].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.gradientLarge.y = args.fValue; });
-	gradientLargeFirstTextFields[2].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.gradientLarge.z = args.fValue; });
-	gradientLargeFirstTextFields[3].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.gradientLarge.w = args.fValue; });
+	gradientLargeFirstTextFields[0].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.gradientLarge.x; }));
+	gradientLargeFirstTextFields[1].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.gradientLarge.y; }));
+	gradientLargeFirstTextFields[2].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.gradientLarge.z; }));
+	gradientLargeFirstTextFields[3].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.gradientLarge.w; }));
 	
 	SetupTextFieldComponents4(anvilDeformationSmallFirstTextFields, "Anvil small: ", "Control the inward amount for small clouds (type 0.0). Specify amount top (X), top offset (Y), amount bot (Z), bot offset (W)");
-	anvilDeformationSmallFirstTextFields[0].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.anvilDeformationSmall.x = args.fValue; });
-	anvilDeformationSmallFirstTextFields[1].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.anvilDeformationSmall.y = args.fValue; });
-	anvilDeformationSmallFirstTextFields[2].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.anvilDeformationSmall.z = args.fValue; });
-	anvilDeformationSmallFirstTextFields[3].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.anvilDeformationSmall.w = args.fValue; });
+	anvilDeformationSmallFirstTextFields[0].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.anvilDeformationSmall.x; }));
+	anvilDeformationSmallFirstTextFields[1].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.anvilDeformationSmall.y; }));
+	anvilDeformationSmallFirstTextFields[2].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.anvilDeformationSmall.z; }));
+	anvilDeformationSmallFirstTextFields[3].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.anvilDeformationSmall.w; }));
 	
 	SetupTextFieldComponents4(anvilDeformationMediumFirstTextFields, "Anvil medium: ", "Control the inward amount for medium clouds (type 0.5). Specify amount top (X), top offset (Y), amount bot (Z), bot offset (W)");
-	anvilDeformationMediumFirstTextFields[0].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.anvilDeformationMedium.x = args.fValue; });
-	anvilDeformationMediumFirstTextFields[1].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.anvilDeformationMedium.y = args.fValue; });
-	anvilDeformationMediumFirstTextFields[2].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.anvilDeformationMedium.z = args.fValue; });
-	anvilDeformationMediumFirstTextFields[3].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.anvilDeformationMedium.w = args.fValue; });
+	anvilDeformationMediumFirstTextFields[0].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.anvilDeformationMedium.x; }));
+	anvilDeformationMediumFirstTextFields[1].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.anvilDeformationMedium.y; }));
+	anvilDeformationMediumFirstTextFields[2].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.anvilDeformationMedium.z; }));
+	anvilDeformationMediumFirstTextFields[3].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.anvilDeformationMedium.w; }));
 		
 	SetupTextFieldComponents4(anvilDeformationLargeFirstTextFields, "Anvil large: ", "Control the inward amount for large clouds (type 1.0). Specify amount top (X), top offset (Y), amount bot (Z), bot offset (W)");
-	anvilDeformationLargeFirstTextFields[0].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.anvilDeformationLarge.x = args.fValue; });
-	anvilDeformationLargeFirstTextFields[1].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.anvilDeformationLarge.y = args.fValue; });
-	anvilDeformationLargeFirstTextFields[2].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.anvilDeformationLarge.z = args.fValue; });
-	anvilDeformationLargeFirstTextFields[3].OnInputAccepted([=](wi::gui::EventArgs args) { GetWeather().volumetricCloudParameters.layerFirst.anvilDeformationLarge.w = args.fValue; });
+	anvilDeformationLargeFirstTextFields[0].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.anvilDeformationLarge.x; }));
+	anvilDeformationLargeFirstTextFields[1].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.anvilDeformationLarge.y; }));
+	anvilDeformationLargeFirstTextFields[2].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.anvilDeformationLarge.z; }));
+	anvilDeformationLargeFirstTextFields[3].OnInputAccepted(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.anvilDeformationLarge.w; }));
 
 	windSpeedFirstSlider.Create(0.0f, 50.0f, 15.0f, 1000.0f, "Wind speed 1: ");
 	windSpeedFirstSlider.SetTooltip("Wind speed of the noise");
 	windSpeedFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	windSpeedFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	windSpeedFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.windSpeed = args.fValue;
-		});
+	windSpeedFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.windSpeed; }));
 	AddWidget(&windSpeedFirstSlider);
 
 	windAngleFirstSlider.Create(0.0f, XM_PI * 2.0f, 0.75f, 1000.0f, "Wind angle 1: ");
 	windAngleFirstSlider.SetTooltip("Wind angle in radians");
 	windAngleFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	windAngleFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	windAngleFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.windAngle = args.fValue;
-		});
+	windAngleFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.windAngle; }));
 	AddWidget(&windAngleFirstSlider);
 
 	windUpAmountFirstSlider.Create(0.0f, 1.0f, 0.5f, 1000.0f, "Wind up amount 1: ");
 	windUpAmountFirstSlider.SetTooltip("How much wind up drag the noise recieves");
 	windUpAmountFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	windUpAmountFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	windUpAmountFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.windUpAmount = args.fValue;
-		});
+	windUpAmountFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.windUpAmount; }));
 	AddWidget(&windUpAmountFirstSlider);
 
 	coverageWindSpeedFirstSlider.Create(0.0f, 50.0f, 30.0f, 1000.0f, "Coverage wind speed 1: ");
 	coverageWindSpeedFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	coverageWindSpeedFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	coverageWindSpeedFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.coverageWindSpeed = args.fValue;
-		});
+	coverageWindSpeedFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.coverageWindSpeed; }));
 	AddWidget(&coverageWindSpeedFirstSlider);
 
 	coverageWindAngleFirstSlider.Create(0.0f, XM_PI * 2.0f, 0.0f, 1000.0f, "Coverage wind angle 1: ");
 	coverageWindAngleFirstSlider.SetTooltip("Wind angle in radians");
 	coverageWindAngleFirstSlider.SetSize(XMFLOAT2(wid, hei));
 	coverageWindAngleFirstSlider.SetPos(XMFLOAT2(x, y += step));
-	coverageWindAngleFirstSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerFirst.coverageWindAngle = args.fValue;
-		});
+	coverageWindAngleFirstSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerFirst.coverageWindAngle; }));
 	AddWidget(&coverageWindAngleFirstSlider);
 
 	coverageAmountSecondSlider.Create(0.0f, 10.0f, 1.0f, 1000.0f, "Coverage amount 2: ");
 	coverageAmountSecondSlider.SetTooltip("Adjust the coverage amount from the weather map");
 	coverageAmountSecondSlider.SetSize(XMFLOAT2(wid, hei));
 	coverageAmountSecondSlider.SetPos(XMFLOAT2(x, y += step));
-	coverageAmountSecondSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerSecond.coverageAmount = args.fValue;
-		});
+	coverageAmountSecondSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerSecond.coverageAmount; }));
 	AddWidget(&coverageAmountSecondSlider);
 
 	coverageMinimumSecondSlider.Create(0.0f, 1.0f, 0.0f, 1000.0f, "Coverage minimum 2: ");
 	coverageMinimumSecondSlider.SetTooltip("Adjust the minimum amount from the weather map");
 	coverageMinimumSecondSlider.SetSize(XMFLOAT2(wid, hei));
 	coverageMinimumSecondSlider.SetPos(XMFLOAT2(x, y += step));
-	coverageMinimumSecondSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.volumetricCloudParameters.layerSecond.coverageMinimum = args.fValue;
-		});
+	coverageMinimumSecondSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.volumetricCloudParameters.layerSecond.coverageMinimum; }));
 	AddWidget(&coverageMinimumSecondSlider);
+
+	auto bindMap = [this](wi::gui::Button& button, wi::Resource WeatherComponent::*resource,
+		std::string WeatherComponent::*name, wi::resourcemanager::Flags flags = wi::resourcemanager::Flags::NONE) {
+		button.OnClick([this, resource, name, flags](wi::gui::EventArgs) {
+			if (!editor->GetCurrentScene().weathers.Contains(entity))
+				return;
+			auto assign = [this, resource, name, flags, tab = editor->GetCurrentEditorScene().id, id = entity](const std::string& path) {
+				if (editor->session || editor->GetCurrentEditorScene().id != tab || entity != id)
+					return;
+				auto* target = editor->GetCurrentScene().weathers.GetComponent(id);
+				if (!target)
+					return;
+				wi::Resource image;
+				if (!path.empty())
+				{
+					image = wi::resourcemanager::Load(path, flags);
+					if (!image.IsValid() || !image.GetTexture().IsValid())
+						return;
+				}
+				WeatherState before{id, *target};
+				target->*name = path;
+				target->*resource = image;
+				InvalidateProbes();
+				pixelwolf::WorldGesture<WeatherState>{}.Commit(*editor, std::move(before), {id, *target}, WeatherState::Restore);
+			};
+			if ((GetWeather().*resource).IsValid())
+			{
+				assign({});
+				return;
+			}
+			wi::helper::FileDialogParams params;
+			params.type = wi::helper::FileDialogParams::OPEN;
+			params.description = "Weather texture";
+			params.extensions = wi::resourcemanager::GetSupportedImageExtensions();
+			wi::helper::FileDialog(params, [assign](std::string path) {
+				if (!path.empty())
+					wi::eventhandler::Subscribe_Once(wi::eventhandler::EVENT_THREAD_SAFE_POINT, [assign, path](uint64_t) { assign(path); });
+			});
+		});
+	};
 
 	skyButton.Create("Load Sky");
 	skyButton.SetTooltip("Load a skybox texture...\nIt can be either a cubemap or spherical projection map");
 	skyButton.SetSize(XMFLOAT2(mod_wid, hei));
 	skyButton.SetPos(XMFLOAT2(mod_x, y += step));
-	skyButton.OnClick([=](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-
-		if (!weather.skyMap.IsValid())
-		{
-			wi::helper::FileDialogParams params;
-			params.type = wi::helper::FileDialogParams::OPEN;
-			params.description = "Image file (cube or spherical map)";
-			params.extensions = wi::resourcemanager::GetSupportedImageExtensions();
-			wi::helper::FileDialog(params, [=](std::string fileName) {
-				wi::eventhandler::Subscribe_Once(wi::eventhandler::EVENT_THREAD_SAFE_POINT, [=](uint64_t userdata) {
-					auto& weather = GetWeather();
-					weather.skyMapName = fileName;
-					weather.skyMap = wi::resourcemanager::Load(fileName);
-					skyButton.SetText(wi::helper::GetFileNameFromPath(fileName));
-				});
-			});
-		}
-		else
-		{
-			weather.skyMap = {};
-			weather.skyMapName.clear();
-			skyButton.SetText("Load Sky");
-		}
-
-		// Also, we invalidate all environment probes to reflect the sky changes.
-		InvalidateProbes();
-
-	});
+	bindMap(skyButton, &WeatherComponent::skyMap, &WeatherComponent::skyMapName);
 	AddWidget(&skyButton);
 
 	colorgradingButton.Create("Load Color Grading LUT");
 	colorgradingButton.SetTooltip("Load a color grading lookup texture. It must be a 256x16 RGBA image!\nYou should use a lossless format for this such as PNG");
 	colorgradingButton.SetSize(XMFLOAT2(mod_wid, hei));
 	colorgradingButton.SetPos(XMFLOAT2(mod_x, y += step));
-	colorgradingButton.OnClick([=](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-
-		if (!weather.colorGradingMap.IsValid())
-		{
-			wi::helper::FileDialogParams params;
-			params.type = wi::helper::FileDialogParams::OPEN;
-			params.description = "Texture";
-			params.extensions = wi::resourcemanager::GetSupportedImageExtensions();
-			wi::helper::FileDialog(params, [=](std::string fileName) {
-				wi::eventhandler::Subscribe_Once(wi::eventhandler::EVENT_THREAD_SAFE_POINT, [=](uint64_t userdata) {
-					auto& weather = GetWeather();
-					weather.colorGradingMapName = fileName;
-					weather.colorGradingMap = wi::resourcemanager::Load(fileName, wi::resourcemanager::Flags::IMPORT_COLORGRADINGLUT);
-					colorgradingButton.SetText(wi::helper::GetFileNameFromPath(fileName));
-					});
-				});
-		}
-		else
-		{
-			weather.colorGradingMap = {};
-			weather.colorGradingMapName.clear();
-			colorgradingButton.SetText("Load Color Grading LUT");
-		}
-
-		});
+	bindMap(colorgradingButton, &WeatherComponent::colorGradingMap, &WeatherComponent::colorGradingMapName, wi::resourcemanager::Flags::IMPORT_COLORGRADINGLUT);
 	AddWidget(&colorgradingButton);
 
 	volumetricCloudsWeatherMapFirstButton.Create("Load Volumetric Clouds Weather Map 1");
 	volumetricCloudsWeatherMapFirstButton.SetTooltip("Load a weather map for volumetric clouds. Red channel is coverage, green is type and blue is water density (rain).");
 	volumetricCloudsWeatherMapFirstButton.SetSize(XMFLOAT2(mod_wid, hei));
 	volumetricCloudsWeatherMapFirstButton.SetPos(XMFLOAT2(mod_x, y += step));
-	volumetricCloudsWeatherMapFirstButton.OnClick([=](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-
-		if (!weather.volumetricCloudsWeatherMapFirst.IsValid())
-		{
-			wi::helper::FileDialogParams params;
-			params.type = wi::helper::FileDialogParams::OPEN;
-			params.description = "Texture";
-			params.extensions = wi::resourcemanager::GetSupportedImageExtensions();
-			wi::helper::FileDialog(params, [=](std::string fileName) {
-				wi::eventhandler::Subscribe_Once(wi::eventhandler::EVENT_THREAD_SAFE_POINT, [=](uint64_t userdata) {
-					auto& weather = GetWeather();
-					weather.volumetricCloudsWeatherMapFirstName = fileName;
-					weather.volumetricCloudsWeatherMapFirst = wi::resourcemanager::Load(fileName);
-					volumetricCloudsWeatherMapFirstButton.SetText(wi::helper::GetFileNameFromPath(fileName));
-					});
-				});
-		}
-		else
-		{
-			weather.volumetricCloudsWeatherMapFirst = {};
-			weather.volumetricCloudsWeatherMapFirstName.clear();
-			volumetricCloudsWeatherMapFirstButton.SetText("Load Volumetric Clouds Weather Map 1");
-		}
-
-		});
+	bindMap(volumetricCloudsWeatherMapFirstButton, &WeatherComponent::volumetricCloudsWeatherMapFirst, &WeatherComponent::volumetricCloudsWeatherMapFirstName);
 	AddWidget(&volumetricCloudsWeatherMapFirstButton);
 
 	volumetricCloudsWeatherMapSecondButton.Create("Load Volumetric Clouds Weather Map 2");
 	volumetricCloudsWeatherMapSecondButton.SetTooltip("Load a weather map for volumetric clouds. Red channel is coverage, green is type and blue is water density (rain).");
 	volumetricCloudsWeatherMapSecondButton.SetSize(XMFLOAT2(mod_wid, hei));
 	volumetricCloudsWeatherMapSecondButton.SetPos(XMFLOAT2(mod_x, y += step));
-	volumetricCloudsWeatherMapSecondButton.OnClick([=](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-
-		if (!weather.volumetricCloudsWeatherMapSecond.IsValid())
-		{
-			wi::helper::FileDialogParams params;
-			params.type = wi::helper::FileDialogParams::OPEN;
-			params.description = "Texture";
-			params.extensions = wi::resourcemanager::GetSupportedImageExtensions();
-			wi::helper::FileDialog(params, [=](std::string fileName) {
-				wi::eventhandler::Subscribe_Once(wi::eventhandler::EVENT_THREAD_SAFE_POINT, [=](uint64_t userdata) {
-					auto& weather = GetWeather();
-					weather.volumetricCloudsWeatherMapSecondName = fileName;
-					weather.volumetricCloudsWeatherMapSecond = wi::resourcemanager::Load(fileName);
-					volumetricCloudsWeatherMapSecondButton.SetText(wi::helper::GetFileNameFromPath(fileName));
-					});
-				});
-		}
-		else
-		{
-			weather.volumetricCloudsWeatherMapSecond = {};
-			weather.volumetricCloudsWeatherMapSecondName.clear();
-			volumetricCloudsWeatherMapSecondButton.SetText("Load Volumetric Clouds Weather Map 2");
-		}
-
-		});
+	bindMap(volumetricCloudsWeatherMapSecondButton, &WeatherComponent::volumetricCloudsWeatherMapSecond, &WeatherComponent::volumetricCloudsWeatherMapSecondName);
 	AddWidget(&volumetricCloudsWeatherMapSecondButton);
 
 
@@ -798,14 +706,14 @@ void WeatherWindow::Create(EditorComponent* _editor)
 	ocean_enabledCheckBox.Create("Ocean simulation: ");
 	ocean_enabledCheckBox.SetSize(XMFLOAT2(hei, hei));
 	ocean_enabledCheckBox.SetPos(XMFLOAT2(x, y += step));
-	ocean_enabledCheckBox.OnClick([this](wi::gui::EventArgs args) {
+	ocean_enabledCheckBox.OnClick(WeatherAction(*this, [this](wi::gui::EventArgs args) {
 		auto& weather = GetWeather();
 		weather.SetOceanEnabled(args.bValue);
 		if (!weather.IsOceanEnabled())
 		{
 			editor->GetCurrentScene().ocean = {};
 		}
-		});
+		}));
 	AddWidget(&ocean_enabledCheckBox);
 
 
@@ -814,11 +722,7 @@ void WeatherWindow::Create(EditorComponent* _editor)
 	ocean_patchSizeSlider.SetPos(XMFLOAT2(x, y += step));
 	ocean_patchSizeSlider.SetValue(editor->GetCurrentScene().weather.oceanParameters.patch_length);
 	ocean_patchSizeSlider.SetTooltip("Adjust water tiling patch size");
-	ocean_patchSizeSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.oceanParameters.patch_length = args.fValue;
-		editor->GetCurrentScene().ocean = {};
-		});
+	ocean_patchSizeSlider.OnSlide(WeatherScalar<ScalarMode::RebuildOcean>(*this, [](WeatherComponent& w) -> auto& { return w.oceanParameters.patch_length; }));
 	AddWidget(&ocean_patchSizeSlider);
 
 	ocean_waveAmplitudeSlider.Create(0, 1000, 1000, 100000, "Wave amplitude: ");
@@ -826,11 +730,7 @@ void WeatherWindow::Create(EditorComponent* _editor)
 	ocean_waveAmplitudeSlider.SetPos(XMFLOAT2(x, y += step));
 	ocean_waveAmplitudeSlider.SetValue(editor->GetCurrentScene().weather.oceanParameters.wave_amplitude);
 	ocean_waveAmplitudeSlider.SetTooltip("Adjust wave size");
-	ocean_waveAmplitudeSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.oceanParameters.wave_amplitude = args.fValue;
-		editor->GetCurrentScene().ocean = {};
-		});
+	ocean_waveAmplitudeSlider.OnSlide(WeatherScalar<ScalarMode::RebuildOcean>(*this, [](WeatherComponent& w) -> auto& { return w.oceanParameters.wave_amplitude; }));
 	AddWidget(&ocean_waveAmplitudeSlider);
 
 	ocean_choppyScaleSlider.Create(0, 10, 1000, 100000, "Choppiness: ");
@@ -838,10 +738,7 @@ void WeatherWindow::Create(EditorComponent* _editor)
 	ocean_choppyScaleSlider.SetPos(XMFLOAT2(x, y += step));
 	ocean_choppyScaleSlider.SetValue(editor->GetCurrentScene().weather.oceanParameters.choppy_scale);
 	ocean_choppyScaleSlider.SetTooltip("Adjust wave choppiness");
-	ocean_choppyScaleSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.oceanParameters.choppy_scale = args.fValue;
-		});
+	ocean_choppyScaleSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.oceanParameters.choppy_scale; }));
 	AddWidget(&ocean_choppyScaleSlider);
 
 	ocean_windDependencySlider.Create(0, 1, 1000, 100000, "Wind dependency: ");
@@ -849,11 +746,7 @@ void WeatherWindow::Create(EditorComponent* _editor)
 	ocean_windDependencySlider.SetPos(XMFLOAT2(x, y += step));
 	ocean_windDependencySlider.SetValue(editor->GetCurrentScene().weather.oceanParameters.wind_dependency);
 	ocean_windDependencySlider.SetTooltip("Adjust wind contribution");
-	ocean_windDependencySlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.oceanParameters.wind_dependency = args.fValue;
-		editor->GetCurrentScene().ocean = {};
-		});
+	ocean_windDependencySlider.OnSlide(WeatherScalar<ScalarMode::RebuildOcean>(*this, [](WeatherComponent& w) -> auto& { return w.oceanParameters.wind_dependency; }));
 	AddWidget(&ocean_windDependencySlider);
 
 	ocean_timeScaleSlider.Create(0, 4, 1000, 100000, "Time scale: ");
@@ -861,10 +754,7 @@ void WeatherWindow::Create(EditorComponent* _editor)
 	ocean_timeScaleSlider.SetPos(XMFLOAT2(x, y += step));
 	ocean_timeScaleSlider.SetValue(editor->GetCurrentScene().weather.oceanParameters.time_scale);
 	ocean_timeScaleSlider.SetTooltip("Adjust simulation speed");
-	ocean_timeScaleSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.oceanParameters.time_scale = args.fValue;
-		});
+	ocean_timeScaleSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.oceanParameters.time_scale; }));
 	AddWidget(&ocean_timeScaleSlider);
 
 	ocean_heightSlider.Create(-100, 100, 0, 100000, "Water level: ");
@@ -872,10 +762,7 @@ void WeatherWindow::Create(EditorComponent* _editor)
 	ocean_heightSlider.SetPos(XMFLOAT2(x, y += step));
 	ocean_heightSlider.SetValue(0);
 	ocean_heightSlider.SetTooltip("Adjust water level");
-	ocean_heightSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.oceanParameters.waterHeight = args.fValue;
-		});
+	ocean_heightSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.oceanParameters.waterHeight; }));
 	AddWidget(&ocean_heightSlider);
 
 	ocean_detailSlider.Create(1, 10, 0, 9, "Surface Detail: ");
@@ -883,10 +770,7 @@ void WeatherWindow::Create(EditorComponent* _editor)
 	ocean_detailSlider.SetPos(XMFLOAT2(x, y += step));
 	ocean_detailSlider.SetValue(4);
 	ocean_detailSlider.SetTooltip("Adjust surface tessellation resolution. High values can decrease performance.");
-	ocean_detailSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.oceanParameters.surfaceDetail = (uint32_t)args.iValue;
-		});
+	ocean_detailSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.oceanParameters.surfaceDetail; }));
 	AddWidget(&ocean_detailSlider);
 
 	ocean_toleranceSlider.Create(1, 10, 0, 1000, "Tolerance: ");
@@ -894,10 +778,7 @@ void WeatherWindow::Create(EditorComponent* _editor)
 	ocean_toleranceSlider.SetPos(XMFLOAT2(x, y += step));
 	ocean_toleranceSlider.SetValue(2);
 	ocean_toleranceSlider.SetTooltip("Big waves can introduce glitches on screen borders, this can fix that but surface detail will decrease.");
-	ocean_toleranceSlider.OnSlide([this](wi::gui::EventArgs args) {
-		auto& weather = GetWeather();
-		weather.oceanParameters.surfaceDisplacementTolerance = args.fValue;
-		});
+	ocean_toleranceSlider.OnSlide(WeatherScalar(*this, [](WeatherComponent& w) -> auto& { return w.oceanParameters.surfaceDisplacementTolerance; }));
 	AddWidget(&ocean_toleranceSlider);
 
 
@@ -905,11 +786,11 @@ void WeatherWindow::Create(EditorComponent* _editor)
 	ocean_resetButton.SetTooltip("Reset ocean to default values.");
 	ocean_resetButton.SetSize(XMFLOAT2(mod_wid, hei));
 	ocean_resetButton.SetPos(XMFLOAT2(mod_x, y += step));
-	ocean_resetButton.OnClick([=](wi::gui::EventArgs args) {
+	ocean_resetButton.OnClick(WeatherAction(*this, [=](wi::gui::EventArgs args) {
 		auto& weather = GetWeather();
 		weather.oceanParameters = wi::Ocean::OceanParameters();
 		editor->GetCurrentScene().ocean = {};
-		});
+		}));
 	AddWidget(&ocean_resetButton);
 
 
@@ -917,21 +798,21 @@ void WeatherWindow::Create(EditorComponent* _editor)
 	preset0Button.SetTooltip("Apply this weather preset to the world.");
 	preset0Button.SetSize(XMFLOAT2(mod_wid, hei));
 	preset0Button.SetPos(XMFLOAT2(mod_x, y += step));
-	preset0Button.OnClick([=](wi::gui::EventArgs args) {
+	preset0Button.OnClick(WeatherAction(*this, [=](wi::gui::EventArgs args) {
 
 		auto& weather = GetWeather();
 		weather = WeatherComponent();
 
 		InvalidateProbes();
 
-		});
+		}));
 	AddWidget(&preset0Button);
 
 	preset1Button.Create("WeatherPreset - Daytime");
 	preset1Button.SetTooltip("Apply this weather preset to the world.");
 	preset1Button.SetSize(XMFLOAT2(mod_wid, hei));
 	preset1Button.SetPos(XMFLOAT2(mod_x, y += step));
-	preset1Button.OnClick([=](wi::gui::EventArgs args) {
+	preset1Button.OnClick(WeatherAction(*this, [=](wi::gui::EventArgs args) {
 
 		auto& weather = GetWeather();
 		weather.ambient = XMFLOAT3(33.0f / 255.0f, 47.0f / 255.0f, 127.0f / 255.0f);
@@ -942,14 +823,14 @@ void WeatherWindow::Create(EditorComponent* _editor)
 
 		InvalidateProbes();
 
-		});
+		}));
 	AddWidget(&preset1Button);
 
 	preset2Button.Create("WeatherPreset - Sunset");
 	preset2Button.SetTooltip("Apply this weather preset to the world.");
 	preset2Button.SetSize(XMFLOAT2(mod_wid, hei));
 	preset2Button.SetPos(XMFLOAT2(mod_x, y += step));
-	preset2Button.OnClick([=](wi::gui::EventArgs args) {
+	preset2Button.OnClick(WeatherAction(*this, [=](wi::gui::EventArgs args) {
 
 		auto& weather = GetWeather();
 		weather.ambient = XMFLOAT3(86.0f / 255.0f, 29.0f / 255.0f, 29.0f / 255.0f);
@@ -960,14 +841,14 @@ void WeatherWindow::Create(EditorComponent* _editor)
 
 		InvalidateProbes();
 
-		});
+		}));
 	AddWidget(&preset2Button);
 
 	preset3Button.Create("WeatherPreset - Cloudy");
 	preset3Button.SetTooltip("Apply this weather preset to the world.");
 	preset3Button.SetSize(XMFLOAT2(mod_wid, hei));
 	preset3Button.SetPos(XMFLOAT2(mod_x, y += step));
-	preset3Button.OnClick([=](wi::gui::EventArgs args) {
+	preset3Button.OnClick(WeatherAction(*this, [=](wi::gui::EventArgs args) {
 
 		auto& weather = GetWeather();
 		weather.ambient = XMFLOAT3(0.1f, 0.1f, 0.1f);
@@ -978,14 +859,14 @@ void WeatherWindow::Create(EditorComponent* _editor)
 
 		InvalidateProbes();
 
-		});
+		}));
 	AddWidget(&preset3Button);
 
 	preset4Button.Create("WeatherPreset - Night");
 	preset4Button.SetTooltip("Apply this weather preset to the world.");
 	preset4Button.SetSize(XMFLOAT2(mod_wid, hei));
 	preset4Button.SetPos(XMFLOAT2(mod_x, y += step));
-	preset4Button.OnClick([=](wi::gui::EventArgs args) {
+	preset4Button.OnClick(WeatherAction(*this, [=](wi::gui::EventArgs args) {
 
 		auto& weather = GetWeather();
 		weather.ambient = XMFLOAT3(12.0f / 255.0f, 21.0f / 255.0f, 77.0f / 255.0f);
@@ -996,14 +877,14 @@ void WeatherWindow::Create(EditorComponent* _editor)
 
 		InvalidateProbes();
 
-		});
+		}));
 	AddWidget(&preset4Button);
 
 	preset5Button.Create("WeatherPreset - White Furnace");
 	preset5Button.SetTooltip("The white furnace mode sets the environment to fully white, it is useful to test energy conservation of light and materials. \nIf you don't see it as fully white, it is because the tone mapping.");
 	preset5Button.SetSize(XMFLOAT2(mod_wid, hei));
 	preset5Button.SetPos(XMFLOAT2(mod_x, y += step));
-	preset5Button.OnClick([=](wi::gui::EventArgs args) {
+	preset5Button.OnClick(WeatherAction(*this, [=](wi::gui::EventArgs args) {
 
 		auto& weather = GetWeather();
 		weather.ambient = XMFLOAT3(0, 0, 0);
@@ -1014,7 +895,7 @@ void WeatherWindow::Create(EditorComponent* _editor)
 
 		InvalidateProbes();
 
-		});
+		}));
 	AddWidget(&preset5Button);
 
 
@@ -1082,6 +963,11 @@ void WeatherWindow::UpdateData()
 		rainScaleSlider.SetValue(weather.rain_scale);
 		rainSplashScaleSlider.SetValue(weather.rain_splash_scale);
 		windMagnitudeSlider.SetValue(XMVectorGetX(XMVector3Length(XMLoadFloat3(&weather.windDirection))));
+		if (weather.windDirection.x != 0 || weather.windDirection.z != 0)
+		{
+			float turns = std::atan2(-weather.windDirection.z, weather.windDirection.x) / XM_2PI;
+			windDirectionSlider.SetValue(turns < 0 ? turns + 1 : turns);
+		}
 
 		switch (colorComboBox.GetSelected())
 		{

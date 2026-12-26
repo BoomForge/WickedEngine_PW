@@ -5698,6 +5698,9 @@ void EditorComponent::ConsumeHistoryOperation(bool undo)
 				setValue(scene, targets[i], undo ? before[i] : after);
 			break;
 		}
+		case HISTORYOP_WORLD:
+			editorscene.history[editorscene.historyPos].restoreWorld(scene, undo);
+			break;
 		case HISTORYOP_PAINTTOOL:
 			paintToolWnd.ConsumeHistoryOperation(archive, undo);
 			break;
@@ -7068,8 +7071,11 @@ void EditorComponent::RefreshSceneList()
 		editorscene->tabSelectButton.OnClick([this, i](wi::gui::EventArgs args) {
 			SetCurrentScene(i);
 			});
-		editorscene->tabCloseButton.OnClick([this, i](wi::gui::EventArgs args) {
-			// Check for unsaved changes before closing
+		editorscene->tabCloseButton.OnClick([this, index = i](wi::gui::EventArgs args) {
+			// Saving refreshes the tab callbacks, so keep the index on the stack.
+			const int i = index;
+			if (save_in_progress)
+				return;
 			if (!CheckUnsavedChanges(i))
 			{
 				return;
@@ -7077,46 +7083,48 @@ void EditorComponent::RefreshSceneList()
 
 			wi::lua::KillProcesses();
 
-			translator.selected.clear();
-			wi::scene::Scene& scene = scenes[i]->scene;
-			wi::renderer::ClearWorld(scene);
-			cameraWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.objectWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.meshWnd.SetEntity(wi::ecs::INVALID_ENTITY, -1);
-			componentsWnd.lightWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.soundWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.videoWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.decalWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.envProbeWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.materialWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.emitterWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.hairWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.forceFieldWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.springWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.ikWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.transformWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.layerWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.nameWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.animWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.scriptWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.rigidWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.softWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.colliderWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.hierarchyWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.cameraComponentWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.expressionWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.armatureWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.humanoidWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.terrainWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.spriteWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.fontWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.voxelGridWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.metadataWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.constraintWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.splineWnd.SetEntity(wi::ecs::INVALID_ENTITY);
-			componentsWnd.gaussiansplatWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+			wi::renderer::ClearWorld(scenes[i]->scene);
+			if (current_scene == i)
+			{
+				translator.selected.clear();
+				cameraWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.objectWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.meshWnd.SetEntity(wi::ecs::INVALID_ENTITY, -1);
+				componentsWnd.lightWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.soundWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.videoWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.decalWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.envProbeWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.materialWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.emitterWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.hairWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.forceFieldWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.springWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.ikWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.transformWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.layerWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.nameWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.animWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.scriptWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.rigidWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.softWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.colliderWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.hierarchyWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.cameraComponentWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.expressionWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.armatureWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.humanoidWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.terrainWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.spriteWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.fontWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.voxelGridWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.metadataWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.constraintWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.splineWnd.SetEntity(wi::ecs::INVALID_ENTITY);
+				componentsWnd.gaussiansplatWnd.SetEntity(wi::ecs::INVALID_ENTITY);
 
-			componentsWnd.RefreshEntityTree();
+				componentsWnd.RefreshEntityTree();
+			}
 			scenes[i]->history.clear();
 			scenes[i]->historyPos = -1;
 			scenes[i]->has_unsaved_changes = false;
@@ -7125,13 +7133,21 @@ void EditorComponent::RefreshSceneList()
 			scenes[i]->untitled_camera_reset_once = false;
 
 			wi::eventhandler::Subscribe_Once(wi::eventhandler::EVENT_THREAD_SAFE_POINT, [=](uint64_t userdata) {
+				const bool closingActive = current_scene == i;
 				if (scenes.size() > 1)
 				{
 					topmenuWnd.RemoveWidget(&scenes[i]->tabSelectButton);
 					topmenuWnd.RemoveWidget(&scenes[i]->tabCloseButton);
 					scenes.erase(scenes.begin() + i);
 				}
-				SetCurrentScene(std::max(0, i - 1));
+				if (closingActive)
+					SetCurrentScene(std::max(0, i - 1));
+				else
+				{
+					if (current_scene > i)
+						--current_scene;
+					RefreshSceneList();
+				}
 			});
 		});
 	}
@@ -7209,10 +7225,14 @@ bool EditorComponent::CheckUnsavedChanges(int scene_index)
 		}
 		else
 		{
-			// Save to existing path
-			if (scene_index != current_scene)
+			// Save() uses the current render path. Return to the original tab
+			// even on a failed background save.
+			const int previous = current_scene;
+			if (scene_index != previous)
 				SetCurrentScene(scene_index);
 			Save(editorscene.path);
+			if (scene_index != previous)
+				SetCurrentScene(previous);
 			return !editorscene.has_unsaved_changes;
 		}
 	}

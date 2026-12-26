@@ -63,6 +63,10 @@ Roadmap step 3 now indexes uppercase filenames and folder IDs during the project
 
 The Paint Tool previously rewound one shared texture index on undo. A stroke in another tab could then replace a texture needed for redo. Texture snapshots now belong to each tab's history entry. Each target in a stroke has an end offset so a missing terrain chunk cannot shift the remaining records. See [painting and persistence](PIXELWOLF_DEVELOPMENT.md#texture-and-terrain-strokes).
 
+### Lighting, weather and close prompts
+
+Roadmap steps 1 and 4 now cover directional shadow cascades and the Weather inspector. Each cascade edit restores the individual lists on selected directional lights. Weather edits target the inspected weather entity. Closing a named background tab preserves the foreground scene and its selection. See [controls and verification](PIXELWOLF_DEVELOPMENT.md#lighting-weather-and-closing-tabs).
+
 ## Source notes
 
 - Editor/Editor.cpp handles Open, CheckUnsavedChanges, scene history, clipboard placement and tabs. Editor/main_SDL2.cpp handles file drops.

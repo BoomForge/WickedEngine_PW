@@ -42,7 +42,7 @@ A development version lost the Vulkan device while rendering automatic scene pre
 
 - Small OBJ, GLB, glTF and VRM files below 8 MiB get approximate geometry previews. A matching PNG overrides them. Other models and scenes without previews can show icons. Previews load one per frame with a 24-entry cache.
 - Prefabs target static assemblies with mesh and material dependencies. Verify nested rigs, references outside the selection and multi-root pivots before relying on them. Use trusted project folders.
-- Next check cascade distances, weather controls, and Save/Discard on close. Gameplay development stays paused.
+- Remaining checks include legacy mesh assignment, prefab dependencies and multi-root pivots. Gameplay development stays paused.
 
 ### Large projects and texture previews
 
@@ -72,6 +72,16 @@ The terrain generator can add chunks on a worker thread. Editing or restoring la
 Release Vulkan checks on 27 December 2026 passed at 1280 × 720 and 1920 × 1014 on the GTX 1660. The disposable SDL harness waited for 25 initial chunks and aimed the camera near a corner after tab setup. Increasing generation radius during the drag grew the map to 65 chunks. Four chunks changed in one undo step. CPU layer arrays matched on undo and redo. Temporarily hiding the first chunk ID verified that the remaining targets restored correctly. Actual camera-driven eviction and long-running generation remain untested.
 
 Two tabs started with the same GPU texture. Painting produced distinct pixel readbacks. Interleaved undo, redo, a second stroke and replacing a redo branch preserved each tab's resources. An empty slot stayed empty on hover and after undo. Save Texture, undo, redo and scene serialization restored a 1024 × 1024 texture on in-process reopen. The workspace, slider and sculpt tests passed at both sizes. Cancel kept a dirty scene open, and the menu and script launched successfully.
+
+### Lighting, weather and closing tabs
+
+- In **Light**, select directional lights and drag a cascade distance. The edit affects lights with that cascade index. Keep distances increasing. Add appends a cascade based on each light’s last distance. Remove skips lights missing that index. Each drag, add or removal uses one undo step.
+- In **World → Sky and weather**, edits apply to the inspected weather entity. Fog, sky, rain, cloud and ocean sliders use the scalar history path. Compound edits such as wind, colours, toggles and presets use snapshots. Primary weather changes restore the component order. Map file callbacks ignore a changed tab or target. History remains editor-only.
+- Closing a dirty named scene asks whether to save. **Yes** closes after a successful write, **No** discards changes and **Cancel** keeps the tab. A failed write keeps the dirty scene. Closing a named background tab preserves the active scene and selection. For an untitled scene, **Yes** opens Save As. Close the tab again after saving.
+
+On 27 December 2026 the disposable SDL/Vulkan harness passed 23 checks at both 1280 × 720 and 1920 × 1014. Two directional lights started at 800 and 900. A drag, undo, redo, another drag and cascade add/remove restored their values and counts. Weather checks covered Fog Start on the second entity, Height Fog, primary ordering, the Night preset, scene save/reopen and tab isolation. All 73 scalar bindings were compared with the original field assignments. The native close dialog was tested with a named background tab. Reopening the file verified the saved and discarded values. Cancel and a failed write retained the dirty tab. Coverage sampled the sliders and did not include weather map file dialogs, touch gestures or the untitled file picker.
+
+The Light and Material sliders, sculpting, terrain layers and cross-tab texture checks passed at both sizes. The first desktop workspace run stopped Play as a separate launcher test took focus. Two isolated desktop runs and the compact run passed all 33 checks. Both the script and Applications entry started on the GTX 1660.
 
 ## Play and verify
 

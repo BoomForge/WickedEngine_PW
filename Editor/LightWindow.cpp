@@ -1,10 +1,56 @@
 #include "stdafx.h"
 #include "ArtistHistory.h"
+#include "WorldHistory.h"
 #include "LightWindow.h"
 
 using namespace wi::ecs;
 using namespace wi::graphics;
 using namespace wi::scene;
+
+namespace
+{
+	struct Cascades
+	{
+		wi::vector<Entity> targets;
+		wi::vector<wi::vector<float>> distances;
+		bool SameTargets(const Cascades& other) const { return targets == other.targets; }
+
+		static void Restore(Scene& scene, const Cascades& state)
+		{
+			for (size_t i = 0; i < state.targets.size(); ++i)
+				if (auto* light = scene.lights.GetComponent(state.targets[i]))
+					light->cascade_distances = state.distances[i];
+		}
+	};
+
+	template<typename Edit>
+	auto EditCascades(EditorComponent& editor, Edit edit)
+	{
+		return [&editor, edit, gesture = pixelwolf::WorldGesture<Cascades>{}](wi::gui::EventArgs args) mutable {
+			gesture.BeginSample();
+			auto& scene = editor.GetCurrentScene();
+			Cascades before, after;
+			for (const auto& pick : editor.translator.selected)
+			{
+				auto* light = scene.lights.GetComponent(pick.entity);
+				if (!light || light->GetType() != LightComponent::DIRECTIONAL ||
+					std::find(before.targets.begin(), before.targets.end(), pick.entity) != before.targets.end())
+					continue;
+				auto distances = light->cascade_distances;
+				if (!edit(distances, args))
+					continue;
+				before.targets.push_back(pick.entity);
+				before.distances.push_back(light->cascade_distances);
+				after.distances.push_back(std::move(distances));
+			}
+			if (before.distances == after.distances)
+				return;
+			after.targets = before.targets;
+			Cascades::Restore(scene, after);
+			gesture.Commit(editor, std::move(before), std::move(after), Cascades::Restore);
+		};
+	}
+}
 
 void LightWindow::Create(EditorComponent* _editor)
 {
@@ -312,6 +358,15 @@ void LightWindow::SetEntity(Entity entity)
 		shadowResolutionComboBox.SetSelectedByUserdataWithoutCallback(uint64_t(light->forced_shadow_resolution));
 		shadowResolutionComboBox.SetEnabled(true);
 
+		if (!changed && light->GetType() == LightComponent::DIRECTIONAL)
+		{
+			// Rebuild outside the button callback so removal never destroys
+			// the control currently dispatching an event.
+			if (cascades.size() != light->cascade_distances.size())
+				RefreshCascades();
+			for (size_t i = 0; i < cascades.size(); ++i)
+				cascades[i].distanceSlider.SetValue(light->cascade_distances[i]);
+		}
 		if (changed)
 		{
 			SetLightType(light->GetType());
@@ -364,17 +419,19 @@ void LightWindow::RefreshCascades()
 	if (light == nullptr || light->type != LightComponent::DIRECTIONAL)
 		return;
 
-	int counter = 0;
-	for (auto& x : light->cascade_distances)
+	for (size_t counter = 0; counter < light->cascade_distances.size(); ++counter)
 	{
 		CascadeConfig& cascade = cascades.emplace_back();
 
 		cascade.distanceSlider.Create(1, 1000, 0, 1000, "");
 		cascade.distanceSlider.SetTooltip("Specify cascade's maximum reach distance from camera.\nNote: Increasing cascades indices should use increasing distances.");
 		cascade.distanceSlider.SetSize(XMFLOAT2(100, 18));
-		cascade.distanceSlider.OnSlide([=](wi::gui::EventArgs args) {
-			light->cascade_distances[counter] = args.fValue;
-		});
+		cascade.distanceSlider.OnSlide(EditCascades(*editor, [counter](auto& distances, auto args) {
+			if (counter >= distances.size() || !std::isfinite(args.fValue) || args.fValue <= 0)
+				return false;
+			distances[counter] = args.fValue;
+			return true;
+		}));
 		cascade.distanceSlider.SetValue(light->cascade_distances[counter]);
 		AddWidget(&cascade.distanceSlider);
 		cascade.distanceSlider.SetEnabled(true);
@@ -383,28 +440,27 @@ void LightWindow::RefreshCascades()
 		cascade.removeButton.SetTooltip("Remove this shadow cascade");
 		cascade.removeButton.SetDescription("Cascade " + std::to_string(counter) + ": ");
 		cascade.removeButton.SetSize(XMFLOAT2(18, 18));
-		cascade.removeButton.OnClick([=](wi::gui::EventArgs args) {
-			light->cascade_distances.erase(light->cascade_distances.begin() + counter);
-			RefreshCascades();
-		});
+		cascade.removeButton.OnClick(EditCascades(*editor, [counter](auto& distances, auto) {
+			if (counter >= distances.size())
+				return false;
+			distances.erase(distances.begin() + counter);
+			return true;
+		}));
 		AddWidget(&cascade.removeButton);
 		cascade.removeButton.SetEnabled(true);
 
-		counter++;
 	}
 
 	addCascadeButton.Create("Add shadow cascade");
 	addCascadeButton.SetTooltip("Add new shadow cascade. Note that for each shadow cascades, the scene will be rendered again, so adding more will affect performance!");
 	addCascadeButton.SetSize(XMFLOAT2(100, 20));
-	addCascadeButton.OnClick([=](wi::gui::EventArgs args) {
-		float prev_cascade = 1;
-		if (!light->cascade_distances.empty())
-		{
-			prev_cascade = light->cascade_distances.back();
-		}
-		light->cascade_distances.push_back(prev_cascade * 10);
-		RefreshCascades();
-	});
+	addCascadeButton.OnClick(EditCascades(*editor, [](auto& distances, auto) {
+		const float next = distances.empty() ? 10.f : distances.back() * 10;
+		if (!std::isfinite(next))
+			return false;
+		distances.push_back(next);
+		return true;
+	}));
 	AddWidget(&addCascadeButton);
 	addCascadeButton.SetEnabled(true);
 

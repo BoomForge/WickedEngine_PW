@@ -198,6 +198,7 @@ public:
 		HISTORYOP_ADD_TO_SPLINE,	// Spline node added
 		HISTORYOP_IMPORT,
 		HISTORYOP_SLIDER,
+		HISTORYOP_WORLD,
 		HISTORYOP_NONE
 	};
 
@@ -253,6 +254,8 @@ public:
 		{
 			using Setter = void (*)(wi::scene::Scene&, wi::ecs::Entity, float);
 			Setter setValue = nullptr;
+			// Compound edits resolve their targets in the owning scene at replay.
+			std::function<void(wi::scene::Scene&, bool)> restoreWorld;
 			// Keep painted textures alive only for the lifetime of this undo step.
 			wi::vector<wi::Resource> paintTextures;
 		};
