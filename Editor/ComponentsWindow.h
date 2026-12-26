@@ -1,4 +1,5 @@
 #pragma once
+#include "PixelwolfInspector.h"
 #include "MaterialWindow.h"
 #include "WeatherWindow.h"
 #include "ObjectWindow.h"
@@ -79,6 +80,7 @@ public:
 	FontWindow fontWnd;
 	VoxelGridWindow voxelGridWnd;
 	MetadataWindow metadataWnd;
+	std::vector<std::unique_ptr<pixelwolf::Inspector>> gameplay;
 	ConstraintWindow constraintWnd;
 	SplineWindow splineWnd;
 	GaussianSplatWindow gaussiansplatWnd;

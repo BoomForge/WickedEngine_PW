@@ -50,6 +50,7 @@ int sdl_loop()
 							editor.SaveWindowSize();
 							break;
 						case SDL_WINDOWEVENT_FOCUS_LOST:
+							editor.renderComponent.EndPlay();
 							editor.is_window_active = false;
 							break;
 						case SDL_WINDOWEVENT_FOCUS_GAINED:

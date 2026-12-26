@@ -8,7 +8,7 @@
 
 // some application parameters can be overwritten in the executable by finding the 256 byte long pattern in the first member:
 ApplicationExeCustomization exe_customization = {
-	"Wicked Editor                                                                                                          ",
+	"Pixelwolf Editor                                                                                                       ",
 	wi::Color(130, 210, 220, 255),
 	wi::Color(17, 30, 43, 255)
 };
@@ -437,6 +437,7 @@ void Editor::SaveWindowSize()
 
 void Editor::Exit()
 {
+	renderComponent.EndPlay();
 	// Check all scenes for unsaved changes
 	for (int i = 0; i < (int)renderComponent.scenes.size(); ++i)
 	{
@@ -678,6 +679,7 @@ void EditorComponent::Load()
 
 	enum NEW_THING
 	{
+		NEW_TEST_ROOM,
 		NEW_TRANSFORM,
 		NEW_MATERIAL,
 		NEW_POINTLIGHT,
@@ -715,6 +717,7 @@ void EditorComponent::Load()
 	newEntityCombo.SetDropArrowEnabled(false);
 	newEntityCombo.SetFixedDropWidth(200);
 	newEntityCombo.SetMaxVisibleItemCount(16);
+	newEntityCombo.AddItem("Test room (new tab)", NEW_TEST_ROOM);
 	newEntityCombo.AddItem("Transform " ICON_TRANSFORM, NEW_TRANSFORM);
 	newEntityCombo.AddItem("Material " ICON_MATERIAL, NEW_MATERIAL);
 	newEntityCombo.AddItem("Point Light " ICON_POINTLIGHT, NEW_POINTLIGHT);
@@ -745,6 +748,12 @@ void EditorComponent::Load()
 	newEntityCombo.AddItem("Spline " ICON_SPLINE, NEW_SPLINE);
 	newEntityCombo.OnSelect([this](wi::gui::EventArgs args) {
 		newEntityCombo.SetSelectedWithoutCallback(-1);
+		if (args.userdata == NEW_TEST_ROOM)
+		{
+			wi::eventhandler::Subscribe_Once(wi::eventhandler::EVENT_THREAD_SAFE_POINT,
+				[this](uint64_t) { NewScene(); CreateTestRoom(); });
+			return;
+		}
 		const EditorComponent::EditorScene& editorscene = GetCurrentEditorScene();
 		const CameraComponent& camera = editorscene.camera;
 		Scene& scene = GetCurrentScene();
@@ -1101,8 +1110,17 @@ void EditorComponent::Load()
 	playButton.font.params.shadowColor = wi::Color::Transparent();
 	playButton.SetShadowRadius(2);
 	playButton.SetLocalizationEnabled(wi::gui::LocalizationEnabled::Tooltip);
-	playButton.SetTooltip("Execute the last used (standalone) script.\nTo use a new script, use the Open button.");
+	playButton.SetTooltip("Play gameplay components. Esc stops, Tab releases the mouse.\nLeft Shift-click runs the last script. This is also the default in scenes without gameplay.\nTo use a new script, use the Open button.");
+	stopSessionButton.Create("Stop (Esc)");
+	stopSessionButton.SetPos(XMFLOAT2(12, 12));
+	stopSessionButton.SetSize(XMFLOAT2(125, 32));
+	stopSessionButton.OnClick([this](wi::gui::EventArgs) { stopRequested = true; });
 	playButton.OnClick([this](wi::gui::EventArgs args) {
+		if (pixelwolf::HasGameplay(GetCurrentScene()) && !wi::input::Down(wi::input::KEYBOARD_BUTTON_LSHIFT))
+		{
+			playRequested = true;
+			return;
+		}
 		if (last_script_path.empty() || !wi::helper::FileExists(last_script_path))
 		{
 			contentBrowserWnd.RefreshContent();
@@ -1612,6 +1630,8 @@ void EditorComponent::Start()
 	}
 
 	graphicsWnd.ApplySamplerSettings();
+	if (wi::arguments::HasArgument("pixelwolf-room") && GetCurrentScene().transforms.GetCount() == 0)
+		CreateTestRoom();
 
 	componentsWnd.RefreshEntityTree(); // called at Start() for updating the tree list when returning from scripts too
 
@@ -1619,6 +1639,10 @@ void EditorComponent::Start()
 }
 void EditorComponent::PreUpdate()
 {
+	if (stopRequested)
+		EndPlay();
+	if (playRequested)
+		BeginPlay();
 	RenderPath2D::PreUpdate();
 
 	renderPath->PreUpdate();
@@ -1631,6 +1655,11 @@ void EditorComponent::FixedUpdate()
 }
 void EditorComponent::Update(float dt)
 {
+	if (session)
+	{
+		UpdatePlay(dt);
+		return;
+	}
 	wi::profiler::range_id profrange = wi::profiler::BeginRangeCPU("Editor Update");
 
 	main->canvas.scaling = float(guiScalingCombo.GetSelectedUserdata()) / 100.0f;
@@ -3618,6 +3647,8 @@ void EditorComponent::PostUpdate()
 	RenderPath2D::PostUpdate();
 
 	renderPath->PostUpdate();
+	if (session)
+		return;
 
 	Scene& scene = GetCurrentScene();
 	EditorScene& editorscene = GetCurrentEditorScene();
@@ -3700,6 +3731,11 @@ void EditorComponent::PreRender()
 }
 void EditorComponent::Render() const
 {
+	if (session)
+	{
+		renderPath->Render();
+		return;
+	}
 	const Scene& scene = GetCurrentScene();
 	const CameraComponent& camera = GetCurrentEditorScene().camera;
 
@@ -5024,6 +5060,11 @@ void EditorComponent::Compose(CommandList cmd) const
 	vp.height = (float)GetPhysicalHeight();
 	GetDevice()->BindViewports(1, &vp, cmd);
 
+	if (session)
+	{
+		stopSessionButton.Render(*this, cmd);
+		return;
+	}
 	RenderPath2D::Compose(cmd);
 
 	if (save_text_alpha > 0)
@@ -5556,6 +5597,8 @@ void EditorComponent::ConsumeHistoryOperation(bool undo)
 		case HISTORYOP_COMPONENT_DATA:
 			{
 				Scene before, after;
+				pixelwolf::Register(before);
+				pixelwolf::Register(after);
 				wi::vector<Entity> entities_before, entities_after;
 
 				archive >> entities_before;
@@ -5668,6 +5711,7 @@ void EditorComponent::RegisterRecentlyUsed(std::string filename)
 
 void EditorComponent::Open(std::string filename)
 {
+	EndPlay();
 	if (main->IsScriptReplacement())
 		return;
 	std::string extension = wi::helper::toUpper(wi::helper::GetExtensionFromFileName(filename));
@@ -5760,6 +5804,7 @@ void EditorComponent::Open(std::string filename)
 		wi::allocator::shared_ptr<Scene> scene = wi::allocator::make_shared_single<Scene>();
 		if (type == FileType::WISCENE)
 		{
+			pixelwolf::Register(*scene);
 			wi::scene::LoadModel(*scene, filename);
 		}
 		else if (type == FileType::OBJ)
@@ -6942,6 +6987,7 @@ void EditorComponent::NewScene()
 	int scene_id = int(scenes.size());
 	scenes.push_back(std::make_unique<EditorScene>());
 	auto& editorscene = scenes.back();
+	pixelwolf::Register(editorscene->scene);
 	editorscene->id = next_scene_id++;
 	editorscene->tabSelectButton.Create("");
 	editorscene->tabSelectButton.SetLocalizationEnabled(false);

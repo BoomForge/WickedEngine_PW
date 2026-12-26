@@ -463,6 +463,7 @@ void ComponentsWindow::Create(EditorComponent* _editor)
 		ADD_METADATA,
 		ADD_CONSTRAINT,
 		ADD_SPLINE,
+		ADD_GAMEPLAY,
 	};
 
 	newComponentCombo.Create("Add component  ");
@@ -502,6 +503,13 @@ void ComponentsWindow::Create(EditorComponent* _editor)
 	newComponentCombo.AddItem("Metadata " ICON_METADATA, ADD_METADATA);
 	newComponentCombo.AddItem("Constraint " ICON_CONSTRAINT, ADD_CONSTRAINT);
 	newComponentCombo.AddItem("Spline " ICON_SPLINE, ADD_SPLINE);
+	for (auto type : pixelwolf::Types())
+	{
+		newComponentCombo.AddItem(type->title, ADD_GAMEPLAY + gameplay.size());
+		auto& panel = gameplay.emplace_back(std::make_unique<pixelwolf::Inspector>());
+		panel->Create(editor, type);
+		AddWidget(panel.get());
+	}
 	newComponentCombo.OnSelect([=](wi::gui::EventArgs args) {
 		newComponentCombo.SetSelectedWithoutCallback(-1);
 		wi::scene::Scene& scene = editor->GetCurrentScene();
@@ -646,7 +654,8 @@ void ComponentsWindow::Create(EditorComponent* _editor)
 					valid = false;
 				break;
 			default:
-				valid = false;
+				valid = args.userdata >= ADD_GAMEPLAY &&
+					!pixelwolf::Types().at(args.userdata - ADD_GAMEPLAY)->Components(scene).Contains(entity);
 				break;
 			}
 
@@ -764,6 +773,13 @@ void ComponentsWindow::Create(EditorComponent* _editor)
 				scene.splines.Create(entity);
 				break;
 			default:
+				if (args.userdata >= ADD_GAMEPLAY)
+				{
+					auto type = pixelwolf::Types().at(args.userdata - ADD_GAMEPLAY);
+					if (type == &pixelwolf::FirstPerson() && !scene.transforms.Contains(entity))
+						scene.transforms.Create(entity);
+					type->Add(scene, entity);
+				}
 				break;
 			}
 		}
@@ -915,6 +931,16 @@ void ComponentsWindow::ResizeLayout()
 	}
 
 	padding = 1;
+
+	for (auto& panel : gameplay)
+	{
+		panel->Bind(editor->translator.selected.empty() ? INVALID_ENTITY : editor->translator.selected.back().entity);
+		if (!panel->IsVisible())
+			continue;
+		panel->SetPos(pos);
+		panel->SetSize(XMFLOAT2(width, panel->GetScale().y));
+		pos.y += panel->GetSize().y + padding;
+	}
 
 	if (scene.names.Contains(nameWnd.entity))
 	{

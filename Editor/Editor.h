@@ -18,6 +18,14 @@ class EditorComponent : public wi::RenderPath2D
 {
 public:
 	Editor* main = nullptr;
+	std::unique_ptr<pixelwolf::Session> session;
+	wi::gui::Button stopSessionButton;
+	bool playRequested = false, stopRequested = false;
+	bool previousPhysics = false;
+	void BeginPlay();
+	void EndPlay();
+	void UpdatePlay(float dt);
+	void CreateTestRoom();
 
 	wi::gui::Button newSceneButton;
 
