@@ -4,9 +4,9 @@
 
 The first goal is to let an artist find a model, place it, change its surface, light the scene, save and reopen it without losing work. Preserve the native Wicked editor, advanced tools, all v0.1 gameplay and existing scene formats. Gameplay development is paused.
 
-## Current workflow
+## Original workflow
 
-These observations come from the editor source and the v0.1 desktop checks. The merge test below is separate. Proposed controls have not been built.
+These observations come from the editor source and the v0.1 desktop checks. The merge test below is separate. See [current controls and verification](PIXELWOLF_DEVELOPMENT.md#artist-workspace) for implementation status.
 
 | Task | Available today | Friction and suggested change |
 |---|---|---|
@@ -19,13 +19,13 @@ These observations come from the editor source and the v0.1 desktop checks. The 
 | Reuse a set | Clipboard hierarchy copies, scene merge and Wicked scene instantiation exist. | Add Save Selection as Prefab and place independent copies in one undoable action. Preserve hierarchy, materials and internal entity links. Defer linked updates and overrides. |
 | Recover work | Per-tab history supports selection, gizmo edits, add/delete, painting and component changes. Ctrl+Z undoes and Ctrl+Y redoes. | Selection can consume an undo step. Some direct property callbacks have no visible history record. Show what Undo will change and record one edit per gesture. Verify save prompts as well as undo. |
 
-## Highest priority finding
+## Original merge defect, fixed in df7223cd
 
-On PiHard a disposable Vulkan harness called EditorComponent::Open with an absolute .wiscene path in an unsaved test room. Object count went from 7 to 14. The tab adopted the imported path, cleared its unsaved flag and retained history position -1. CheckUnsavedChanges skips the prompt when that flag is clear. Closing can lose changes and Save can target the source file. No user files were edited. Until fixed, save first, open other scenes in separate tabs and use Save As for merged work.
+On PiHard a disposable Vulkan harness called EditorComponent::Open with an absolute .wiscene path in an unsaved test room. Object count went from 7 to 14. The tab adopted the imported path, cleared its unsaved flag and retained history position -1. CheckUnsavedChanges skips the prompt when that flag is clear. Closing can lose changes and Save can target the source file. No user files were edited. The fix keeps the destination path, marks the tab dirty and adds a single import history entry.
 
-One initial harness run using a bare relative filename aborted during load with a null-string exception. The absolute-path run completed. The cause and reproducibility of the abort remain open. The direct material roughness and mesh assignment callbacks also warrant runtime undo tests.
+One initial harness run using a bare relative filename aborted during load with a null-string exception. The absolute-path run completed. The new path handling passed the relative-path regression. The direct material roughness and mesh assignment callbacks also warrant runtime undo tests.
 
-## Proposed layout for approval
+## Approved layout reference
 
 ```text
  Project   New Scene   Open   Save   Import   Undo   Redo       Play / Stop   Window
@@ -47,7 +47,7 @@ At 1920 × 1080 start with a 240 px hierarchy, 330 px inspector and 230 px asset
 
 **Example workflow.** Open a working folder, create a scene and search for a model. Drag the thumbnail to see a placement preview. Release to select the new root, or press Escape to cancel. Drop a texture into the selected surface's Base Color slot. If a material is shared, choose the scope before editing. Duplicate, snap, add light and save. Reopen to verify positions, textures and references.
 
-## Roadmap after approval
+## Approved roadmap
 
 1. **Protect work.** Separate opening in a tab from merging and importing. Preserve destination path and unsaved state. Make each import, placement and committed property edit undoable. Test failures, cancellations, tab switches during import, undo/redo and close prompts. Investigate the relative-path abort.
 2. **Organise the workspace.** Split hierarchy and inspector, label common tools and expose snap settings. Add a project folder and recent folders without requiring scene conversion. Verify layout recovery, visibility at both target sizes and access to advanced tools.

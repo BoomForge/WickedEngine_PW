@@ -502,7 +502,7 @@ void Translator::Update(const CameraComponent& camera, const XMFLOAT4& currentMo
 				const bool uniform = scale[0] == scale[1] && scale[1] == scale[2];
 				for (int i = 0; i < 3; ++i)
 				{
-					if (wi::input::Down(wi::input::BUTTON::KEYBOARD_BUTTON_LCONTROL) || wi::input::Down(wi::input::BUTTON::KEYBOARD_BUTTON_RCONTROL))
+					if (gridSnap || wi::input::Down(wi::input::BUTTON::KEYBOARD_BUTTON_LCONTROL) || wi::input::Down(wi::input::BUTTON::KEYBOARD_BUTTON_RCONTROL))
 					{
 						// Snap mode:
 						if (dirs[i] != 0 || uniform)
@@ -574,7 +574,7 @@ void Translator::Update(const CameraComponent& camera, const XMFLOAT4& currentMo
 					break;
 				}
 
-				if (wi::input::Down(wi::input::BUTTON::KEYBOARD_BUTTON_LCONTROL))
+				if (gridSnap || wi::input::Down(wi::input::BUTTON::KEYBOARD_BUTTON_LCONTROL))
 				{
 					// Snap mode:
 					angle = std::round(angle / rotate_snap) * rotate_snap;
@@ -697,7 +697,7 @@ void Translator::Update(const CameraComponent& camera, const XMFLOAT4& currentMo
 					transform.Translate(deltaV);
 				}
 
-				if (wi::input::Down(wi::input::BUTTON::KEYBOARD_BUTTON_LCONTROL) || wi::input::Down(wi::input::BUTTON::KEYBOARD_BUTTON_RCONTROL))
+				if (gridSnap || wi::input::Down(wi::input::BUTTON::KEYBOARD_BUTTON_LCONTROL) || wi::input::Down(wi::input::BUTTON::KEYBOARD_BUTTON_RCONTROL))
 				{
 					// Snap to grid mode:
 					if (isTranslator)
@@ -707,7 +707,7 @@ void Translator::Update(const CameraComponent& camera, const XMFLOAT4& currentMo
 						transform.translation_local.z = std::round(transform.translation_local.z / translate_snap) * translate_snap;
 					}
 				}
-				if (isTranslator && (wi::input::Down(wi::input::BUTTON::KEYBOARD_BUTTON_LSHIFT) || wi::input::Down(wi::input::BUTTON::KEYBOARD_BUTTON_RSHIFT)))
+				if (isTranslator && (surfaceSnap || wi::input::Down(wi::input::BUTTON::KEYBOARD_BUTTON_LSHIFT) || wi::input::Down(wi::input::BUTTON::KEYBOARD_BUTTON_RSHIFT)))
 				{
 					// Snap to surface mode:
 

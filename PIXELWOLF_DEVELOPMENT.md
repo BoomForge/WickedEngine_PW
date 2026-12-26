@@ -6,7 +6,7 @@ Personal Linux/Vulkan game editor based on Wicked Editor. The first playable tes
 
 Gameplay development is paused. Preserve the component framework, first-person controller, inspector, test room and Play/Stop. Do not add gameplay features until explicitly instructed. The [artist workflow audit, layout and roadmap](PIXELWOLF_EDITOR_AUDIT.md) are approved for implementation.
 
-Completed milestones on pixelwolf-editor include the native baseline and scripts (a73bbb32), gameplay and scene integration (f807a8be), launcher and documentation (ee8c7249), and visible test room and Play controls (f5d52e80). The subsequent audit covered startup through scene reuse and reproduced a merge that cleared unsaved state without adding history. The first approved milestone fixes the merge and records one undo step per import. The native regression run verified relative scene paths, undo and redo, missing input, failed writes, background tab merges and save/reopen. Save As keeps the tab open pending confirmation. Close it again after saving.
+Completed milestones on pixelwolf-editor include the native baseline and scripts (a73bbb32), gameplay and scene integration (f807a8be), launcher and documentation (ee8c7249), and visible test room and Play controls (f5d52e80). The subsequent audit covered startup through scene reuse and reproduced a merge that cleared unsaved state without adding history. Milestone df7223cd fixes the merge and records one undo step per import. The native regression run verified relative scene paths, undo and redo, missing input, failed writes, background tab merges and save/reopen. Save As keeps the tab open pending confirmation. Close it again after saving.
 
 ## Build and launch
 
@@ -21,6 +21,28 @@ scripts/launch.sh pixelwolf-room
 Run `scripts/build.sh` again after edits. It configures Release and builds only the Editor target with three jobs. Use `JOBS=2 scripts/build.sh` if memory is tight. CMake discovers new Editor/*.cpp files. Binary, config, fonts, logs and shader cache live in ignored `build/Editor/`. The launcher changes to this directory so relative content and shader paths work. Keep the checkout in place.
 
 Use **Pixelwolf Editor** in Applications or `scripts/launch.sh` for normal editing. The installer writes only the user's pixelwolf-editor.desktop entry. Reinstall after moving the repository. The launcher defaults to SDL X11 (XWayland on PiHard) and seeds VSync off for fresh configs because synchronized presentation slowed tests to about one frame per second. Existing settings are preserved. Let shader compilation finish on first launch.
+
+## Artist workspace
+
+The Artist layout opens by default. Wicked's scene tabs, file commands, Play/Stop and advanced tools remain. **Window → Classic layout** restores the combined tree and properties. Use **Window → Reset layout** to return to Artist defaults. When the screen is short, open **Assets** manually. Advanced side panels temporarily replace the hierarchy and shelf.
+
+1. **Project** accepts a folder path or recent folder. Create project folders adds Scenes and Assets/{Models,Textures,Materials,Prefabs}. The project is a browser root. Save scenes to the desired folder explicitly. Import reads files in place. Keep external files and sidecars together.
+2. **Assets** starts with bundled Content. Search by filename, type or folder. Use **Window → Refresh assets** after external changes. Click a scene for a new tab or drag it to merge. Click a model to import or drag it onto geometry. The box marks the drop point. Empty space uses the ground plane or a point ahead of the camera. Escape cancels a drag.
+3. **Hierarchy → + Create** adds entities. Use Select, Move, Rotate, Scale, Global/Local and Duplicate above the viewport. Choose Free, Grid or Surface. Grid spacing is in metres. Ctrl and Shift retain Wicked's temporary snapping. Undo and Redo use the current tab's history, including selection changes.
+4. Select a mesh surface. In **Surface**, choose a material or shader, enter roughness and metallic values, or click a map slot. Drag textures from Assets onto Base color, Normal, Surface or Emission. Clicking an image tile creates a sprite. Choose **Edit shared** to affect other users or **Make unique** for an independent material. The full Wicked material editor remains available.
+5. **World** opens terrain, vegetation, sky and weather, light creation and painting controls. **Save prefab** writes the selection and descendants to a new Assets/Prefabs/*.prefab.wiscene. Choose a project first. Place independent copies from the Prefabs filter. Source edits do not propagate.
+
+Editor/ArtistWorkspace.* manages layout and shortcuts, ArtistBrowser.cpp manages folders and placement, ArtistPreview.* draws lightweight geometry previews, ArtistSurface.cpp edits materials and ArtistPrefab.cpp serializes selections. Editor.cpp handles tab-specific import history. PixelwolfFiles.h checks save writes. The engine core is unchanged.
+
+### Verification and remaining roadmap
+
+Verified the installed Applications entry at 1920×1014 and the compact layout at 1280×720 on the GTX 1660. The disposable SDL/Vulkan harness passed 33 checks at 1280×720 and twice at 1920×1014. They covered layout switching, directional light creation, duplication, project creation, search, an OBJ preview, Escape cancellation without history changes, mouse placement, shared material protection and editing, Make unique, texture assignment, independent prefab placement, undo/redo, save/reopen with the player component, and Play/Stop. Mouse placement used injected SDL events. Other checks included direct editor commands. Some timed desktop runs stalled or missed input. Both repeat desktop passes used Wicked's alwaysactive argument to keep updates running during automation. The normal launcher retains focus handling.
+
+A development version lost the Vulkan device while rendering automatic scene previews. The replacement samples model vertices without creating a render path per file.
+
+- Small OBJ, GLB, glTF and VRM files below 8 MiB get approximate geometry previews. A matching PNG overrides them. Other models and scenes without previews can show icons. Previews load one per frame with a 24-entry cache. Profile larger project scans and texture memory next.
+- Prefabs target static assemblies with mesh and material dependencies. Verify nested rigs, references outside the selection and multi-root pivots before relying on them. Use trusted project folders.
+- Next test terrain brushes, light settings, close prompts and advanced panels interactively. Extend history coverage for legacy property sliders and brush gestures. The compact Surface controls record committed edits. Gameplay development stays paused.
 
 ## Play and verify
 

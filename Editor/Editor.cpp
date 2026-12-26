@@ -4,6 +4,7 @@
 
 #include "ModelImporter.h"
 #include "PixelwolfFiles.h"
+#include "ArtistWorkspace.h"
 #include "Translator.h"
 #include "DummyVisualizer.h"
 
@@ -1630,6 +1631,9 @@ void EditorComponent::Load()
 	assert(success);
 	device->SetName(&spline_renderer.texture2, "editor.spline_renderer.texture2");
 
+	workspace = std::make_shared<ArtistWorkspace>(*this);
+	workspace->Create();
+	generalWnd.RefreshTheme();
 	RenderPath2D::Load();
 
 	wilog_success("Editor loaded in %d ms", (int)std::round(timer.elapsed()));
@@ -1807,7 +1811,7 @@ void EditorComponent::Update(float dt)
 	save_text_alpha = std::max(0.0f, save_text_alpha - std::min(dt, 0.033f)); // after saving, dt can become huge
 
 	bool clear_selected = false;
-	if (CheckInput(EditorActions::DESELECT_ALL_ENTITIES))
+	if (CheckInput(EditorActions::DESELECT_ALL_ENTITIES) && !(workspace && workspace->CancelDrag()))
 	{
 		if (!GetGUI().IsVisible())
 		{
@@ -1989,7 +1993,7 @@ void EditorComponent::Update(float dt)
 	}
 
 	// Duplicate Entity
-	if (!GetGUI().IsTyping() && CheckInput(EditorActions::DUPLICATE_ENTITY))
+	if (!GetGUI().IsTyping() && !translator.selected.empty() && (CheckInput(EditorActions::DUPLICATE_ENTITY) || workspace->duplicateRequested))
 	{
 		wi::Archive& archive = AdvanceHistory();
 		archive << HISTORYOP_ADD;
@@ -2016,6 +2020,8 @@ void EditorComponent::Update(float dt)
 
 		componentsWnd.RefreshEntityTree();
 	}
+
+	workspace->duplicateRequested = false;
 
 	// Ensure pointer is visible when right mouse button is not held:
 	if (!wi::input::Down(wi::input::MOUSE_BUTTON_RIGHT))
@@ -5135,6 +5141,11 @@ void EditorComponent::ResizeViewport3D()
 			width -= LogicalToPhysical(paintToolWnd.scale_local.x);
 		}
 		height -= LogicalToPhysical(topmenuWnd.scale_local.y);
+		if (workspace)
+		{
+			width -= LogicalToPhysical(workspace->left);
+			height -= LogicalToPhysical(workspace->Top() + workspace->bottom);
+		}
 	}
 	width = std::max(64, width);
 	height = std::max(64, height);
@@ -5170,7 +5181,9 @@ void EditorComponent::ResizeViewport3D()
 			{
 				viewport3D.top_left_x = (float)LogicalToPhysical(paintToolWnd.scale_local.x);
 			}
-			viewport3D.top_left_y = (float)LogicalToPhysical(topmenuWnd.scale_local.y);
+			if (workspace)
+				viewport3D.top_left_x += LogicalToPhysical(workspace->left);
+			viewport3D.top_left_y = (float)LogicalToPhysical(topmenuWnd.scale_local.y + (workspace ? workspace->Top() : 0));
 		}
 		viewport3D.width = (float)renderPath->width;
 		viewport3D.height = (float)renderPath->height;
@@ -6539,6 +6552,10 @@ void EditorComponent::UpdateLocalGlobalButton()
 
 void EditorComponent::UpdateDynamicWidgets()
 {
+	if (workspace)
+		workspace->Layout();
+	const float extraTop = workspace ? workspace->Top() : 0;
+	const float extraBottom = workspace ? workspace->bottom : 0;
 	float screenW = GetLogicalWidth();
 	float screenH = GetLogicalHeight();
 	float wid_idle = 40;
@@ -6734,7 +6751,7 @@ void EditorComponent::UpdateDynamicWidgets()
 	{
 		ofs -= componentsWnd.GetSize().x + componentsWnd.GetShadowRadius();
 	}
-	y = topmenuWnd.GetSize().y + padding;
+	y = topmenuWnd.GetSize().y + extraTop + padding;
 
 	translateButton.SetSize(XMFLOAT2(hei, hei));
 	translateButton.SetPos(XMFLOAT2(ofs, y));
@@ -6779,7 +6796,7 @@ void EditorComponent::UpdateDynamicWidgets()
 
 	newEntityCombo.SetSize(XMFLOAT2(hei * 1.4f, hei * 1.4f));
 	ofs -= padding * 2 + newEntityCombo.GetSize().x;
-	y = topmenuWnd.GetSize().y + padding;
+	y = topmenuWnd.GetSize().y + extraTop + padding;
 	newEntityCombo.SetPos(XMFLOAT2(ofs, y));
 	newEntityCombo.Update(*this, 0);
 	newEntityCombo.SetText(""); // override localization
@@ -6866,8 +6883,8 @@ void EditorComponent::UpdateDynamicWidgets()
 	
 	if (generalWnd.IsVisible())
 	{
-		generalWnd.SetPos(XMFLOAT2(0, topmenuWnd.scale_local.y + topmenuWnd.GetShadowRadius()));
-		generalWnd.SetSize(XMFLOAT2(generalWnd.scale_local.x, screenH - topmenuWnd.scale_local.y - topmenuWnd.GetShadowRadius()));
+		generalWnd.SetPos(XMFLOAT2(0, topmenuWnd.scale_local.y + extraTop + topmenuWnd.GetShadowRadius()));
+		generalWnd.SetSize(XMFLOAT2(generalWnd.scale_local.x, screenH - topmenuWnd.scale_local.y - extraTop - topmenuWnd.GetShadowRadius()));
 		ofs += generalWnd.scale_local.x + generalWnd.GetShadowRadius();
 		generalButton.sprites[wi::gui::IDLE].params.color = color_on;
 	}
@@ -6877,8 +6894,8 @@ void EditorComponent::UpdateDynamicWidgets()
 	}
 	if (graphicsWnd.IsVisible())
 	{
-		graphicsWnd.SetPos(XMFLOAT2(0, topmenuWnd.scale_local.y + topmenuWnd.GetShadowRadius()));
-		graphicsWnd.SetSize(XMFLOAT2(graphicsWnd.scale_local.x, screenH - topmenuWnd.scale_local.y - topmenuWnd.GetShadowRadius()));
+		graphicsWnd.SetPos(XMFLOAT2(0, topmenuWnd.scale_local.y + extraTop + topmenuWnd.GetShadowRadius()));
+		graphicsWnd.SetSize(XMFLOAT2(graphicsWnd.scale_local.x, screenH - topmenuWnd.scale_local.y - extraTop - topmenuWnd.GetShadowRadius()));
 		ofs += graphicsWnd.scale_local.x + graphicsWnd.GetShadowRadius();
 		graphicsButton.sprites[wi::gui::IDLE].params.color = color_on;
 	}
@@ -6888,8 +6905,8 @@ void EditorComponent::UpdateDynamicWidgets()
 	}
 	if (cameraWnd.IsVisible())
 	{
-		cameraWnd.SetPos(XMFLOAT2(0, topmenuWnd.scale_local.y + topmenuWnd.GetShadowRadius()));
-		cameraWnd.SetSize(XMFLOAT2(cameraWnd.scale_local.x, screenH - topmenuWnd.scale_local.y - topmenuWnd.GetShadowRadius()));
+		cameraWnd.SetPos(XMFLOAT2(0, topmenuWnd.scale_local.y + extraTop + topmenuWnd.GetShadowRadius()));
+		cameraWnd.SetSize(XMFLOAT2(cameraWnd.scale_local.x, screenH - topmenuWnd.scale_local.y - extraTop - topmenuWnd.GetShadowRadius()));
 		ofs += cameraWnd.scale_local.x + cameraWnd.GetShadowRadius();
 		cameraButton.sprites[wi::gui::IDLE].params.color = color_on;
 	}
@@ -6899,8 +6916,8 @@ void EditorComponent::UpdateDynamicWidgets()
 	}
 	if (materialPickerWnd.IsVisible())
 	{
-		materialPickerWnd.SetPos(XMFLOAT2(0, topmenuWnd.scale_local.y + topmenuWnd.GetShadowRadius()));
-		materialPickerWnd.SetSize(XMFLOAT2(materialPickerWnd.scale_local.x, screenH - topmenuWnd.scale_local.y - topmenuWnd.GetShadowRadius()));
+		materialPickerWnd.SetPos(XMFLOAT2(0, topmenuWnd.scale_local.y + extraTop + topmenuWnd.GetShadowRadius()));
+		materialPickerWnd.SetSize(XMFLOAT2(materialPickerWnd.scale_local.x, screenH - topmenuWnd.scale_local.y - extraTop - topmenuWnd.GetShadowRadius()));
 		ofs += materialPickerWnd.scale_local.x + materialPickerWnd.GetShadowRadius();
 		materialsButton.sprites[wi::gui::IDLE].params.color = color_on;
 	}
@@ -6910,8 +6927,8 @@ void EditorComponent::UpdateDynamicWidgets()
 	}
 	if (paintToolWnd.IsVisible())
 	{
-		paintToolWnd.SetPos(XMFLOAT2(0, topmenuWnd.scale_local.y + topmenuWnd.GetShadowRadius()));
-		paintToolWnd.SetSize(XMFLOAT2(paintToolWnd.scale_local.x, screenH - topmenuWnd.scale_local.y - topmenuWnd.GetShadowRadius()));
+		paintToolWnd.SetPos(XMFLOAT2(0, topmenuWnd.scale_local.y + extraTop + topmenuWnd.GetShadowRadius()));
+		paintToolWnd.SetSize(XMFLOAT2(paintToolWnd.scale_local.x, screenH - topmenuWnd.scale_local.y - extraTop - topmenuWnd.GetShadowRadius()));
 		ofs += paintToolWnd.scale_local.x + paintToolWnd.GetShadowRadius();
 		paintToolButton.sprites[wi::gui::IDLE].params.color = color_on;
 	}
@@ -6919,7 +6936,8 @@ void EditorComponent::UpdateDynamicWidgets()
 	{
 		paintToolButton.sprites[wi::gui::IDLE].params.color = color_off;
 	}
-	y = padding + topmenuWnd.GetSize().y + topmenuWnd.GetShadowRadius();
+	y = padding + topmenuWnd.GetSize().y + extraTop + topmenuWnd.GetShadowRadius();
+	if (workspace) ofs += workspace->left;
 	hei = 40;
 	
 	ofs = std::max(ofs, GetSafeInsetLeftLogical());
@@ -6951,7 +6969,7 @@ void EditorComponent::UpdateDynamicWidgets()
 
 
 	guiScalingCombo.SetSize(XMFLOAT2(50, 18));
-	guiScalingCombo.SetPos(XMFLOAT2(ofs, screenH - guiScalingCombo.GetSize().y - padding));
+	guiScalingCombo.SetPos(XMFLOAT2(ofs, screenH - extraBottom - guiScalingCombo.GetSize().y - padding));
 
 	if (is_2D_mode)
 	{

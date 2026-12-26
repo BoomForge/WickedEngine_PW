@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ComponentsWindow.h"
+#include "ArtistWorkspace.h"
 
 using namespace wi::graphics;
 using namespace wi::ecs;
@@ -891,9 +892,12 @@ void ComponentsWindow::ResizeLayout()
 	const float height = GetWidgetAreaSize().y;
 	editor->main->config.GetSection("layout").Set("components.width", GetSize().x);
 	editor->main->config.GetSection("layout").Set("components.height", GetSize().y);
-	editor->main->config.GetSection("layout").Set("entities.height", entityTree.GetSize().y);
+	const bool split = editor->workspace && editor->workspace->enabled;
+	if (!split)
+		editor->main->config.GetSection("layout").Set("entities.height", entityTree.GetSize().y);
 
 	// Entities:
+	if (!split)
 	{
 		float x_off = 25;
 		float filterHeight = filterCombo.GetSize().y;
@@ -917,6 +921,8 @@ void ComponentsWindow::ResizeLayout()
 		pos.y += padding * 4;
 	}
 
+	if (editor->workspace)
+		pos.y = editor->workspace->Inspector(width, pos.y);
 	if (!editor->translator.selected.empty())
 	{
 		newComponentCombo.SetVisible(true);
