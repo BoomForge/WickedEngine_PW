@@ -85,3 +85,7 @@ The browser now limits DDS reads and supports uppercase PNG sidecars. A repeated
 ### v0.2 terrain, weather and save pass
 
 Terrain streaming controls now mark the scene dirty and support undo. Fixed-center editing, eviction, weather callbacks, map history and save outcomes are covered in [streaming and weather checks](PIXELWOLF_DEVELOPMENT.md#v02-streaming-and-weather-checks). Manual edits remain tied to resident terrain chunks.
+
+### v0.2 release preparation
+
+All four final artist workflow passes are recorded on pixelwolf-editor. About identifies the fork separately from Wicked. The two-size Vulkan regression passed 128 checks per size. See [release verification](PIXELWOLF_DEVELOPMENT.md#v02-release-verification) for additional tests, remaining limitations and the manual repeat procedure. The v0.1 gameplay framework and engine core are unchanged.

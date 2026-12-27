@@ -1,6 +1,10 @@
-# Pixelwolf Editor v0.1
+# Pixelwolf Editor v0.2
 
 Personal Linux/Vulkan game editor based on Wicked Editor. The first playable test is a first-person room. Gameplay lives in editor-side modules with a separate runtime. No engine-core changes or external game assets.
+
+## Start a project in v0.2
+
+Open Pixelwolf Editor and choose a project folder in Artist layout. Keep reusable files under Assets and save a first scene under Scenes. Place a model, assign a material, add lighting, then save and reopen. Test one prefab and a Play/Stop cycle before scaling up. Keep versioned copies of scenes and source assets. For terrain, read [streaming and weather checks](#v02-streaming-and-weather-checks) before painting.
 
 ## Current direction
 
@@ -34,15 +38,14 @@ The Artist layout (a15325cc) opens by default. Wicked's scene tabs, file command
 
 Editor/ArtistWorkspace.* manages layout and shortcuts, ArtistBrowser.cpp manages folders and placement, ArtistPreview.* draws lightweight geometry previews, ArtistSurface.cpp edits materials and ArtistPrefab.cpp serializes selections. Editor.cpp handles tab-specific import history. PixelwolfFiles.h checks save writes. The engine core is unchanged.
 
-### Verification and remaining roadmap
+### Artist workflow verification
 
 Verified the installed Applications entry at 1920×1014 and the compact layout at 1280×720 on the GTX 1660. The disposable SDL/Vulkan harness passed 33 checks at 1280×720 and twice at 1920×1014. They covered layout switching, directional light creation, duplication, project creation, search, an OBJ preview, Escape cancellation without history changes, mouse placement, shared material protection and editing, Make unique, texture assignment, independent prefab placement, undo/redo, save/reopen with the player component, and Play/Stop. Mouse placement used injected SDL events. Other checks included direct editor commands. Some timed desktop runs stalled or missed input. Both repeat desktop passes used Wicked's alwaysactive argument to keep updates running during automation. The normal launcher retains focus handling.
 
 A development version lost the Vulkan device while rendering automatic scene previews. The replacement samples model vertices without creating a render path per file.
 
 - Small OBJ, GLB, glTF and VRM files below 8 MiB get approximate geometry previews. A matching PNG overrides them. Other models and scenes without previews can show icons. Previews load one per frame with a 24-entry cache.
-- Prefabs target static assemblies with mesh and material dependencies. Verify nested rigs, references outside the selection and multi-root pivots before relying on them. Use trusted project folders.
-- Remaining checks include legacy mesh assignment, prefab dependencies and multi-root pivots. Gameplay development stays paused.
+- See [material and prefab integrity](#material-and-prefab-integrity) for supported dependencies and drop pivots. Verify animation playback and custom links on a small copy before building a library. Use trusted project folders.
 
 ### Large projects and texture previews
 
@@ -126,3 +129,21 @@ Before sculpting or painting, position the camera over the area and turn off **T
 A Vulkan test moved the camera from x=30 to x=1000. With the center fixed, all 25 original chunks retained their layers. After restoring tracking they were evicted. Returning generated new chunks. Undo and redo skipped the old IDs and preserved the new pixels.
 
 A callback harness exercised all 73 scalar weather controls with undo/redo, both wind controls, ten toggles, ten colour targets, six presets and ocean reset. A local chooser stub supplied sky, LUT and two cloud maps, checked removal and history, cancelled untitled Save As, then saved and reopened the scene. This covers editor callbacks independently of desktop file picker interaction. Native named close prompts passed save, discard, cancel and failed write. The first simulated save click missed the prompt and passed on an isolated repeat.
+
+### v0.2 release verification
+
+Release build on Linux Vulkan, GeForce GTX 1660, 27 December 2026. About shows Pixelwolf v0.2 alongside the upstream Wicked version. Both the launch script and installed menu entry opened and closed successfully. No device loss or Vulkan validation errors appeared in the regression logs.
+
+| Disposable SDL checks | 1280 × 720 | 1920 × 1014 |
+| --- | ---: | ---: |
+| Layout, assets, placement, materials, prefabs and Play/Stop | 33 | 33 |
+| Inspector history, sculpt and layout reset | 13 | 13 |
+| Live terrain generation and layer history | 33 | 33 |
+| Texture history across tabs | 17 | 17 |
+| Lighting and weather | 23 | 23 |
+| Painted scene persistence | 9 | 9 |
+| Total passed | 128 | 128 |
+
+The separate merge suite passed nine checks. A 24-session room run verified capture release, camera and scene restoration and no remaining editor characters. It also exercised component removal and addition, undo/redo, saved settings and links, forward motion, gravity, collision and mouse look. Native untitled Save As cancellation preserved the dirty scene when the isolated Zenity window closed. The first desktop portal test timed out. Successful path selection and weather map choices used simulated file picker responses.
+
+To repeat the regression, use disposable scenes under build, follow the Artist workspace and Play procedures at both sizes and repeat the history, browser, streaming and close checks above. Review the Vulkan log after each run. Test harnesses, logs and fixtures are local build artifacts. This was a short regression run. Extended memory testing, touch input, production-scale unique asset libraries and animated prefab playback remain unverified.

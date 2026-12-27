@@ -1387,6 +1387,7 @@ void EditorComponent::Load()
 
 	{
 		std::string ss;
+		ss += "Pixelwolf Editor v0.2\n";
 		ss += "Wicked Editor v";
 		ss += wi::version::GetVersionString();
 		ss += "\n\nWebsite: https://wickedengine.net/";
