@@ -77,3 +77,7 @@ Roadmap steps 1 and 4 now cover directional shadow cascades and the Weather insp
 ### v0.2 material and prefab pass
 
 Mesh and Surface now share assignment history. Prefab export follows rig dependencies and validates external links. See [coverage and placement](PIXELWOLF_DEVELOPMENT.md#material-and-prefab-integrity).
+
+### v0.2 asset browser pass
+
+The browser now limits DDS reads and supports uppercase PNG sidecars. A repeated refresh test exposed stalled low-priority work. The single standard worker job passed six runs. See [fixture sizes and limitations](PIXELWOLF_DEVELOPMENT.md#v02-browser-measurements).

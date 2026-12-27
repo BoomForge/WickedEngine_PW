@@ -362,15 +362,17 @@ void ArtistWorkspace::UpdatePreview()
 			}
 			else if (item.kind==Texture && wi::helper::toUpper(item.path.extension().string())==".DDS")
 			{
-				auto image=wi::resourcemanager::Load(path, wi::resourcemanager::Flags::STREAMING);
-				if (image.IsValid() && image.GetTexture().IsValid() && image.GetTexture().desc.array_size==1)
-					resource = image;
+				resource = DDSPreview(path);
 			}
 			else
 			{
 				auto source = item.path;
 				if (item.kind==Model)
+				{
 					source.replace_extension(".png");
+					if (!fs::is_regular_file(source,ec))
+						source.replace_extension(".PNG");
+				}
 				if (item.kind==Model && !fs::is_regular_file(source,ec))
 				{
 					if (fs::file_size(item.path,ec)<8*1024*1024)

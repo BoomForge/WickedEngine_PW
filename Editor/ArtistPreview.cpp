@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ArtistPreview.h"
+#include "Utility/dds.h"
 #include "Utility/stb_image.h"
 #include "tiny_obj_loader.h"
 #define TINYGLTF_NO_STB_IMAGE
@@ -102,6 +103,9 @@ std::vector<uint8_t> DecodePreview(const std::string& path)
 	if (!stbi_info_from_memory(bytes.data(), size, &width, &height, &channels) ||
 		width <= 0 || height <= 0 || int64_t(width)*height > 4096*4096)
 		return {};
+	// HDR decoding creates an intermediate float buffer before conversion.
+	if (int64_t(width)*height > 4096*2048 && stbi_is_hdr_from_memory(bytes.data(), size))
+		return {};
 	auto pixels = stbi_load_from_memory(bytes.data(), size, &width, &height, &channels, 4);
 	if (!pixels)
 		return {};
@@ -116,5 +120,69 @@ std::vector<uint8_t> DecodePreview(const std::string& path)
 		}
 	}
 	stbi_image_free(pixels);
+	return result;
+}
+
+// Read one mip of the first face directly. Browsing must not start streaming
+// the full material or sky resource, or change its scene cache entry.
+wi::Resource DDSPreview(const std::string& path)
+{
+	using namespace wi::graphics;
+	std::ifstream file(path, std::ios::binary);
+	dds::Header header = {};
+	file.read(reinterpret_cast<char*>(&header), sizeof(header));
+	const auto h = dds::read_header(&header, file.gcount());
+	if (!h.is_valid() || !h.array_size() || h.depth() != 1 || h.mip_levels() > 16 ||
+		h.width() > 32768 || h.height() > 32768 || !h.header.dwWidth || !h.header.dwHeight)
+		return {};
+
+	TextureDesc desc;
+	switch (h.format())
+	{
+	case dds::DXGI_FORMAT_R8_UNORM: desc.format = Format::R8_UNORM; break;
+	case dds::DXGI_FORMAT_R8G8_UNORM: desc.format = Format::R8G8_UNORM; break;
+	case dds::DXGI_FORMAT_R8G8B8A8_UNORM: desc.format = Format::R8G8B8A8_UNORM; break;
+	case dds::DXGI_FORMAT_R8G8B8A8_UNORM_SRGB: desc.format = Format::R8G8B8A8_UNORM_SRGB; break;
+	case dds::DXGI_FORMAT_B8G8R8A8_UNORM: desc.format = Format::B8G8R8A8_UNORM; break;
+	case dds::DXGI_FORMAT_B8G8R8A8_UNORM_SRGB: desc.format = Format::B8G8R8A8_UNORM_SRGB; break;
+	case dds::DXGI_FORMAT_R16G16B16A16_FLOAT: desc.format = Format::R16G16B16A16_FLOAT; break;
+	case dds::DXGI_FORMAT_BC1_UNORM: desc.format = Format::BC1_UNORM; break;
+	case dds::DXGI_FORMAT_BC1_UNORM_SRGB: desc.format = Format::BC1_UNORM_SRGB; break;
+	case dds::DXGI_FORMAT_BC2_UNORM: desc.format = Format::BC2_UNORM; break;
+	case dds::DXGI_FORMAT_BC2_UNORM_SRGB: desc.format = Format::BC2_UNORM_SRGB; break;
+	case dds::DXGI_FORMAT_BC3_UNORM: desc.format = Format::BC3_UNORM; break;
+	case dds::DXGI_FORMAT_BC3_UNORM_SRGB: desc.format = Format::BC3_UNORM_SRGB; break;
+	case dds::DXGI_FORMAT_BC4_UNORM: desc.format = Format::BC4_UNORM; break;
+	case dds::DXGI_FORMAT_BC5_UNORM: desc.format = Format::BC5_UNORM; break;
+	case dds::DXGI_FORMAT_BC6H_UF16: desc.format = Format::BC6H_UF16; break;
+	case dds::DXGI_FORMAT_BC6H_SF16: desc.format = Format::BC6H_SF16; break;
+	case dds::DXGI_FORMAT_BC7_UNORM: desc.format = Format::BC7_UNORM; break;
+	case dds::DXGI_FORMAT_BC7_UNORM_SRGB: desc.format = Format::BC7_UNORM_SRGB; break;
+
+	default: return {};
+	}
+	unsigned mip = 0;
+	while (mip + 1 < h.mip_levels() && (std::max(h.width(), h.height()) >> mip) > PreviewSize)
+		++mip;
+	const auto size = h.mip_size(mip);
+	if (!size || size > 512 * 1024)
+		return {};
+	std::vector<uint8_t> bytes(size);
+	file.clear();
+	file.seekg(h.mip_offset(mip));
+	if (!file.read(reinterpret_cast<char*>(bytes.data()), size))
+		return {};
+
+	desc.width = std::max(1u, h.width() >> mip);
+	desc.height = std::max(1u, h.height() >> mip);
+	desc.bind_flags = BindFlag::SHADER_RESOURCE;
+	SubresourceData init = {};
+	init.data_ptr = bytes.data();
+	init.row_pitch = h.row_pitch(mip);
+	init.slice_pitch = h.slice_pitch(mip);
+	Texture texture;
+	wi::Resource result;
+	if (GetDevice()->CreateTexture(&desc, &init, &texture))
+		result.SetTexture(texture);
 	return result;
 }

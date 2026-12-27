@@ -48,11 +48,11 @@ A development version lost the Vulkan device while rendering automatic scene pre
 
 Search uses filenames and folder IDs indexed when opening or refreshing the project. The initial recursive scan remains synchronous. Use **Window → Refresh assets** after adding or replacing files.
 
-PNG, JPEG, BMP, TGA, HDR and model PNG sidecars use one low-priority decode job at a time. The browser uploads 128 × 128 RGBA previews and keeps visible tiles in its 24-entry cache. Files over 32 MiB, images over 16,777,216 pixels and failed decodes show icons. Assigning a map or creating a sprite still uses the source file. DDS retains Wicked streaming and scenes use embedded thumbnails. Their memory use varies.
+PNG, JPEG, BMP, TGA, HDR and model PNG sidecars use one standard worker job at a time. The browser uploads 128 × 128 RGBA previews and keeps visible tiles in its 24-entry cache. Files over 32 MiB, images over 16,777,216 pixels and failed decodes show icons. Assigning a map or creating a sprite still uses the source file. HDR is limited to 8,388,608 pixels. DDS previews read a single mip of the first face, capped at 512 KiB. Unsupported formats or oversized mip levels keep an icon. Scenes use embedded thumbnails.
 
 On 27 December 2026 a disposable Release Vulkan harness on the GTX 1660 scanned 20,000 OBJ placeholders across 100 folders and 30 solid 2048 × 2048 RGBA PNGs. Over 50 filters, mean filename search fell from 2.94 to 0.25 ms and a folder-filtered miss from 13.68 to 0.07 ms. Scan time was 79 ms before and 74–85 ms after. For 24 PNGs the sum of texture descriptor sizes fell from 512 to 1.5 MiB. This excludes driver overhead and temporary CPU decoding memory.
 
-The test covered a matching folder, refresh during a pending preview, cache eviction, PNG/JPEG/BMP/TGA decoding, corrupt input and an oversized image. The first profiling runs stopped at the test room save prompt. A blank scene repeat exited cleanly. All 33 workspace checks passed at 1280 × 720 and 1920 × 1014, including placement, texture assignment, save/reopen and Play/Stop. Both launch methods opened on Vulkan. HDR, DDS, PNG sidecars and large real-world projects still need dedicated coverage.
+The test covered a matching folder, refresh during a pending preview, cache eviction, PNG/JPEG/BMP/TGA decoding, corrupt input and an oversized image. The first profiling runs stopped at the test room save prompt. A blank scene repeat exited cleanly. All 33 workspace checks passed at 1280 × 720 and 1920 × 1014, including placement, texture assignment, save/reopen and Play/Stop. Both launch methods opened on Vulkan. See the v0.2 measurements below.
 
 ### Undo and redo for artist tools
 
@@ -112,3 +112,9 @@ Only the first enabled player with a transform drives the camera. Runtime copies
 The Mesh material list and Artist Surface record the affected subset across LODs. Undo restores each original binding. Confirm changes to shared meshes or isolate the object first. Prefab export includes mesh, material, armature, bone and animation data. Include targets of external animation, IK and player links in the selection. Check custom component links separately. A group drops at the mean of its selected root origins.
 
 The disposable Vulkan run checked material assignment and replay, parent detachment, player link remapping and rejection, multi-root placement, undo/redo, scene reopening and a bundled character with 113 bone transforms. This checks rig structure, not animation playback.
+
+### v0.2 browser measurements
+
+Refresh during a decode intermittently stalled on the low-priority queue. Six consecutive runs with one normal worker job at a time passed refresh and eviction. A 20,030-entry fixture scanned in 82–111 ms with search averaging 0.21–0.29 ms per run. A second fixture with 80 hard-linked copies of bundled content indexed 18,800 entries in 115–162 ms. These local repeated files do not measure a cold scan of a unique production library.
+
+The 24 cached RGBA tiles used 1.5 MiB of pixel data. Checks covered HDR, both .png and .PNG model sidecars, a truncated DDS, orb, footprint and sky. The 32 MiB sky produced a 64 KiB preview. Source assets remain separate from thumbnails.

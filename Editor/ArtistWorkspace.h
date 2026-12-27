@@ -82,7 +82,7 @@ class ArtistWorkspace
 	void EditMaterial(std::function<void(wi::scene::MaterialComponent&)> change);
 	void MakeUnique();
 public:
-	explicit ArtistWorkspace(EditorComponent& editor) : e(editor) { previewJob.priority = wi::jobsystem::Priority::Low; }
+	explicit ArtistWorkspace(EditorComponent& editor) : e(editor) {}
 	~ArtistWorkspace()
 	{
 		// SDL shuts the worker pool down before destroying the editor.
