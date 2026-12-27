@@ -38,6 +38,12 @@ The Artist layout (a15325cc) opens by default. Wicked's scene tabs, file command
 
 Editor/ArtistWorkspace.* manages layout and shortcuts, ArtistBrowser.cpp manages folders and placement, ArtistPreview.* draws lightweight geometry previews, ArtistSurface.cpp edits materials and ArtistPrefab.cpp serializes selections. Editor.cpp handles tab-specific import history. PixelwolfFiles.h checks save writes. The engine core is unchanged.
 
+### Import history and embedded textures
+
+Placing a model records the imported entities and holds references to their loaded resources in the same tab's history entry. An undo can remove the last scene reference to an embedded GLB texture. Keeping the resource in history lets redo restore the material binding and lets Save with **Embed resources** carry the texture into the scene. Discarding the history entry releases its resource references.
+
+On Linux Vulkan, the asset placement regression indexed 1,664 models from a local seven-pack library and placed ten samples at 1280 × 720 and 1920 × 1014. It exercised Artist and Classic layouts, cross-pack search, a model preview, simulated drag cancellation and placement, undo/redo, and test-room Play/Stop. A separate editor process reopened the saved scene and loaded the embedded textures. Individual placement was sampled across packs.
+
 ### Artist workflow verification
 
 Verified the installed Applications entry at 1920×1014 and the compact layout at 1280×720 on the GTX 1660. The disposable SDL/Vulkan harness passed 33 checks at 1280×720 and twice at 1920×1014. They covered layout switching, directional light creation, duplication, project creation, search, an OBJ preview, Escape cancellation without history changes, mouse placement, shared material protection and editing, Make unique, texture assignment, independent prefab placement, undo/redo, save/reopen with the player component, and Play/Stop. Mouse placement used injected SDL events. Other checks included direct editor commands. Some timed desktop runs stalled or missed input. Both repeat desktop passes used Wicked's alwaysactive argument to keep updates running during automation. The normal launcher retains focus handling.

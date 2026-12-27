@@ -5390,7 +5390,7 @@ wi::Archive& EditorComponent::AdvanceHistory(const bool scene_unchanged)
 {
 	return AdvanceHistory(GetCurrentEditorScene(), scene_unchanged);
 }
-wi::Archive& EditorComponent::AdvanceHistory(EditorScene& editorscene, bool scene_unchanged)
+EditorComponent::EditorScene::HistoryEntry& EditorComponent::AdvanceHistory(EditorScene& editorscene, bool scene_unchanged)
 {
 	editorscene.historyPos++;
 
@@ -5988,6 +5988,13 @@ void EditorComponent::Open(std::string filename, const XMFLOAT3* drop, bool merg
 				history << HISTORYOP_IMPORT << imported;
 				EntitySerializer seri;
 				scene->componentLibrary.Serialize(history, seri);
+				for (const auto& name : seri.resource_registration)
+				{
+					if (wi::resourcemanager::Contains(name))
+					{
+						history.importedResources.push_back(wi::resourcemanager::Load(name, wi::resourcemanager::Flags::IMPORT_DELAY));
+					}
+				}
 			}
 			target_scene.Merge(*scene);
 			if (root != INVALID_ENTITY && target == &GetCurrentEditorScene())

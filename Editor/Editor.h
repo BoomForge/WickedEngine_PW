@@ -258,6 +258,8 @@ public:
 			std::function<void(wi::scene::Scene&, bool)> restoreWorld;
 			// Keep painted textures alive only for the lifetime of this undo step.
 			wi::vector<wi::Resource> paintTextures;
+			// Imported resources can exist only in memory. Redo needs the original handles.
+			wi::vector<wi::Resource> importedResources;
 		};
 		wi::vector<HistoryEntry> history;
 		int historyPos = -1;
@@ -266,7 +268,7 @@ public:
 		wi::gui::Button tabSelectButton;
 		wi::gui::Button tabCloseButton;
 	};
-	wi::Archive& AdvanceHistory(EditorScene& tab, bool scene_unchanged);
+	EditorScene::HistoryEntry& AdvanceHistory(EditorScene& tab, bool scene_unchanged);
 	wi::vector<std::unique_ptr<EditorScene>> scenes;
 	uint64_t next_scene_id = 1;
 	int current_scene = 0;

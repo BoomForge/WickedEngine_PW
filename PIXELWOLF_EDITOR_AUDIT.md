@@ -25,6 +25,8 @@ On PiHard a disposable Vulkan harness called EditorComponent::Open with an absol
 
 One initial harness run using a bare relative filename aborted during load with a null-string exception. The absolute-path run completed. The new path handling passed the relative-path regression. The advanced roughness slider now passed multi-selection undo and redo. Legacy mesh assignment still warrants a separate test.
 
+The individual asset placement pass reproduced a missing texture after undo, redo and save. The import history entry now retains the loaded resources registered by its serialized entities. See [import history and embedded textures](PIXELWOLF_DEVELOPMENT.md#import-history-and-embedded-textures).
+
 ## Approved layout reference
 
 ```text
