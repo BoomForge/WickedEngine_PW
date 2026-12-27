@@ -5955,8 +5955,20 @@ void EditorComponent::Open(std::string filename, const XMFLOAT3* drop, bool merg
 				{
 					root = scene->Entity_CreateTransform(wi::helper::GetFileNameFromPath(filename));
 					ids.insert(root);
+					// Legacy multi-root prefabs stored absolute positions. Center the
+					// drop on their root origins without changing other import formats.
+					const bool prefab = std::filesystem::path(filename).stem().extension() == ".prefab";
+					if (prefab)
+					{
+						XMVECTOR center = XMVectorZero();
+						for (Entity id : roots)
+							center += XMLoadFloat3(&scene->transforms.GetComponent(id)->translation_local);
+						auto* group = scene->transforms.GetComponent(root);
+						group->Translate(center / float(roots.size()));
+						group->UpdateTransform();
+					}
 					for (Entity id : roots)
-						scene->Component_Attach(id, root, true);
+						scene->Component_Attach(id, root, !prefab);
 				}
 				else if (!roots.empty())
 					root = roots.front();

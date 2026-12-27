@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "ArtistMaterial.h"
 #include "MeshWindow.h"
 
 #include "Utility/stb_image.h"
@@ -866,17 +867,24 @@ void MeshWindow::Create(EditorComponent* _editor)
 	subsetMaterialComboBox.OnSelect([this](wi::gui::EventArgs args) {
 		Scene& scene = editor->GetCurrentScene();
 		MeshComponent* mesh = scene.meshes.GetComponent(entity);
-		if (mesh != nullptr && subset >= 0 && subset < mesh->subsets.size())
+		const Entity target = args.userdata;
+		if (!mesh || subset < 0 || size_t(subset) >= mesh->subsets.size() ||
+			args.iValue < 0 || (target != INVALID_ENTITY && !scene.materials.Contains(target)) ||
+			mesh->subsets[subset].materialID == target)
+			return;
+
+		size_t users = 0;
+		for (size_t i = 0; i < scene.objects.GetCount(); ++i)
+			users += scene.objects[i].meshID == entity;
+		if (users > 1 && wi::helper::messageBoxCustom(
+			"Assign this material to all " + std::to_string(users) + " objects using this mesh? "
+			"To edit one object, use Make unique in Surface.", "Shared mesh", "YesNoCancel") != wi::helper::MessageBoxResult::Yes)
 		{
-			if (args.iValue == 0)
-			{
-				mesh->SetSubsetMaterial(uint32_t(subset), INVALID_ENTITY);
-			}
-			else
-			{
-				mesh->SetSubsetMaterial(uint32_t(subset), scene.materials.GetEntity(args.iValue - 1));
-			}
+			subsetMaterialComboBox.SetSelectedWithoutCallback(-1);
+			subsetMaterialComboBox.SetSelectedByUserdataWithoutCallback(mesh->subsets[subset].materialID);
+			return;
 		}
+		pixelwolf::AssignSubset(*editor, entity, uint32_t(subset), target);
 	});
 	subsetMaterialComboBox.SetTooltip("Set the base material of the selected MeshSubset");
 	AddWidget(&subsetMaterialComboBox);
@@ -1157,7 +1165,8 @@ void MeshWindow::SetEntity(Entity entity, int subset)
 		}
 
 		subsetMaterialComboBox.ClearItems();
-		subsetMaterialComboBox.AddItem("NO MATERIAL");
+		this->subset = subset;
+		subsetMaterialComboBox.AddItem("NO MATERIAL", INVALID_ENTITY);
 		for (size_t i = 0; i < scene.materials.GetCount(); ++i)
 		{
 			if (scene.materials[i].IsInternal())
@@ -1170,18 +1179,15 @@ void MeshWindow::SetEntity(Entity entity, int subset)
 			if (scene.names.Contains(entity))
 			{
 				const NameComponent& name = *scene.names.GetComponent(entity);
-				subsetMaterialComboBox.AddItem(name.name);
+				subsetMaterialComboBox.AddItem(name.name, entity);
 			}
 			else
 			{
-				subsetMaterialComboBox.AddItem(std::to_string(entity));
-			}
-
-			if (subset >= 0 && subset < mesh->subsets.size() && mesh->subsets[subset].materialID == entity)
-			{
-				subsetMaterialComboBox.SetSelected((int)i + 1);
+				subsetMaterialComboBox.AddItem(std::to_string(entity), entity);
 			}
 		}
+		subsetMaterialComboBox.SetSelectedWithoutCallback(-1);
+		subsetMaterialComboBox.SetSelectedByUserdataWithoutCallback(size_t(subset) < mesh->subsets.size() ? mesh->subsets[subset].materialID : INVALID_ENTITY);
 
 		doubleSidedCheckBox.SetCheck(mesh->IsDoubleSided());
 		doubleSidedShadowCheckBox.SetCheck(mesh->IsDoubleSidedShadow());

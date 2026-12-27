@@ -106,3 +106,9 @@ On 2026-12-26 the untouched eae0a223 baseline and modified Release editor built 
 A local SDL test harness linked against the editor objects exercised removal, addition, undo/redo, inspector input, save and asynchronous reopen (speed 6), string and remapped entity round trips, WASD, look, gravity, barrier collision, Escape and clickable Stop. A 24-session run completed without a crash. Spot checks confirmed restored scene and camera pointers, unchanged spawn, released capture and no editor characters. Harness and logs are local build artifacts. Repeat the checks above after changes.
 
 Only the first enabled player with a transform drives the camera. Runtime copies omit Lua script components to avoid starting duplicate processes in Wicked's shared interpreter. Existing standalone scripts are not sandboxed. Copying complex scenes can allocate additional mesh and simulation resources. Large scenes, long-run leak profiling, all legacy editor tools and other platforms remain unverified. Keep profiling and regression coverage on the maintenance backlog.
+
+### Material and prefab integrity
+
+The Mesh material list and Artist Surface record the affected subset across LODs. Undo restores each original binding. Confirm changes to shared meshes or isolate the object first. Prefab export includes mesh, material, armature, bone and animation data. Include targets of external animation, IK and player links in the selection. Check custom component links separately. A group drops at the mean of its selected root origins.
+
+The disposable Vulkan run checked material assignment and replay, parent detachment, player link remapping and rejection, multi-root placement, undo/redo, scene reopening and a bundled character with 113 bone transforms. This checks rig structure, not animation playback.

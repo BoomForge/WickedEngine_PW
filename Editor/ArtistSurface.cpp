@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "ArtistMaterial.h"
 #include "ArtistWorkspace.h"
 
 using namespace wi::ecs;
@@ -24,7 +25,7 @@ void ArtistWorkspace::CreateSurface()
 		auto& scene=e.GetCurrentScene();
 		auto m=scene.meshes.GetComponent(mesh);
 		if (!m || subset<0 || size_t(subset)>=m->subsets.size() || a.userdata==material ||
-			!scene.materials.Contains(a.userdata))
+			!scene.materials.Contains(a.userdata) || scene.materials.GetComponent(a.userdata)->IsInternal())
 			return;
 		size_t users=0;
 		for (size_t i=0;i<scene.objects.GetCount();++i)
@@ -34,11 +35,7 @@ void ArtistWorkspace::CreateSurface()
 			e.PostSaveText("Shared mesh. Choose Make unique or Edit shared first.");
 			return;
 		}
-		auto& history=e.AdvanceHistory();
-		history << EditorComponent::HISTORYOP_COMPONENT_DATA;
-		e.RecordEntity(history,mesh);
-		m->SetSubsetMaterial(subset,a.userdata);
-		e.RecordEntity(history,mesh);
+		pixelwolf::AssignSubset(e, mesh, uint32_t(subset), a.userdata);
 	});
 	surface.AddWidget(&assignment);
 	shader.Create("Shader  ");
@@ -120,7 +117,7 @@ float ArtistWorkspace::Inspector(float width,float y)
 	if (model && size_t(index)<model->subsets.size())
 		id=model->subsets[index].materialID;
 	auto mat=scene.materials.GetComponent(id);
-	if (!mat)
+	if (!mat || mat->IsInternal())
 	{
 		surface.SetVisible(false);
 		owner=material=INVALID_ENTITY;
@@ -141,13 +138,27 @@ float ArtistWorkspace::Inspector(float width,float y)
 		surface.SetPos({2,y});
 		return y+surface.GetSize().y+4;
 	}
-	if (changed || assignment.GetItemCount()!=scene.materials.GetCount())
+	// A merge or undo can replace materials without changing their count.
+	size_t visible = 0;
+	bool rebuild = changed;
+	for (size_t i = 0; i < scene.materials.GetCount(); ++i)
+	{
+		if (scene.materials[i].IsInternal())
+			continue;
+		if (visible >= assignment.GetItemCount() || assignment.GetItemUserData(int(visible)) != scene.materials.GetEntity(i))
+			rebuild = true;
+		++visible;
+	}
+	if (rebuild || visible != assignment.GetItemCount())
 	{
 		assignment.ClearItems();
-		for (Entity candidate:scene.materials.GetEntityArray())
+		for (size_t i = 0; i < scene.materials.GetCount(); ++i)
 		{
-			auto name=scene.names.GetComponent(candidate);
-			assignment.AddItem(name ? name->name : "#"+std::to_string(candidate),candidate);
+			if (scene.materials[i].IsInternal())
+				continue;
+			Entity candidate = scene.materials.GetEntity(i);
+			auto name = scene.names.GetComponent(candidate);
+			assignment.AddItem(name ? name->name : "#"+std::to_string(candidate), candidate);
 		}
 	}
 	assignment.SetSelectedByUserdataWithoutCallback(id);

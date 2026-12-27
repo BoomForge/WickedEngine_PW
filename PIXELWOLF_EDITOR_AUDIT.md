@@ -73,3 +73,7 @@ Roadmap steps 1 and 4 now cover directional shadow cascades and the Weather insp
 - Editor/ComponentsWindow.cpp, ContentBrowserWindow.cpp, ProjectCreatorWindow.cpp, Translator.cpp and TransformWindow.cpp contain the reusable interface and transform controls.
 - Editor/MaterialPickerWindow.cpp, MeshWindow.cpp and MaterialWindow.cpp separate selection, assignment and editing. TerrainWindow.cpp, PaintToolWindow.cpp, LightWindow.cpp and WeatherWindow.cpp provide world tools.
 - WickedEngine/wiScene.cpp creates a temporary scene inside Scene::Instantiate. Verify custom component registration before adopting that path. Editor/Pixelwolf.cpp already shows how to copy into a registered scene without engine changes.
+
+### v0.2 material and prefab pass
+
+Mesh and Surface now share assignment history. Prefab export follows rig dependencies and validates external links. See [coverage and placement](PIXELWOLF_DEVELOPMENT.md#material-and-prefab-integrity).
