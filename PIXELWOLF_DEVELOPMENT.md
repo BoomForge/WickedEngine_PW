@@ -69,7 +69,7 @@ Texture paint creates a private PNG binding on the first sample of each stroke. 
 
 The terrain generator can add chunks on a worker thread. Editing or restoring layers synchronizes with a busy batch through Wicked's Generation_Cancel. The next scene update continues generation. This can briefly delay a stroke. History skips missing targets and restores surviving chunks individually. It does not recreate streamed-out chunks or preserve painting through a full terrain regeneration.
 
-Release Vulkan checks on 27 December 2026 passed at 1280 × 720 and 1920 × 1014 on the GTX 1660. The disposable SDL harness waited for 25 initial chunks and aimed the camera near a corner after tab setup. Increasing generation radius during the drag grew the map to 65 chunks. Four chunks changed in one undo step. CPU layer arrays matched on undo and redo. Temporarily hiding the first chunk ID verified that the remaining targets restored correctly. Actual camera-driven eviction and long-running generation remain untested.
+Release Vulkan checks on 27 December 2026 passed at 1280 × 720 and 1920 × 1014 on the GTX 1660. The disposable SDL harness waited for 25 initial chunks and aimed the camera near a corner after tab setup. Increasing generation radius during the drag grew the map to 65 chunks. Four chunks changed in one undo step. CPU layer arrays matched on undo and redo. Temporarily hiding the first chunk ID verified that the remaining targets restored correctly. The v0.2 streaming pass below covers camera-driven eviction. Long-running generation remains untested.
 
 Two tabs started with the same GPU texture. Painting produced distinct pixel readbacks. Interleaved undo, redo, a second stroke and replacing a redo branch preserved each tab's resources. An empty slot stayed empty on hover and after undo. Save Texture, undo, redo and scene serialization restored a 1024 × 1024 texture on in-process reopen. The workspace, slider and sculpt tests passed at both sizes. Cancel kept a dirty scene open, and the menu and script launched successfully.
 
@@ -118,3 +118,11 @@ The disposable Vulkan run checked material assignment and replay, parent detachm
 Refresh during a decode intermittently stalled on the low-priority queue. Six consecutive runs with one normal worker job at a time passed refresh and eviction. A 20,030-entry fixture scanned in 82–111 ms with search averaging 0.21–0.29 ms per run. A second fixture with 80 hard-linked copies of bundled content indexed 18,800 entries in 115–162 ms. These local repeated files do not measure a cold scan of a unique production library.
 
 The 24 cached RGBA tiles used 1.5 MiB of pixel data. Checks covered HDR, both .png and .PNG model sidecars, a truncated DDS, orb, footprint and sky. The 32 MiB sky produced a 64 KiB preview. Source assets remain separate from thumbnails.
+
+### v0.2 streaming and weather checks
+
+Before sculpting or painting, position the camera over the area and turn off **Terrain → Center to Cam**. Keep Generation Distance unchanged. Center to Cam and Removal each support undo and redo. Re-enabling camera tracking with Removal on can permanently delete manual edits on distant chunks. Undoing the toggle cannot recover deleted terrain. Leaving Removal off while following the camera can increase memory use.
+
+A Vulkan test moved the camera from x=30 to x=1000. With the center fixed, all 25 original chunks retained their layers. After restoring tracking they were evicted. Returning generated new chunks. Undo and redo skipped the old IDs and preserved the new pixels.
+
+A callback harness exercised all 73 scalar weather controls with undo/redo, both wind controls, ten toggles, ten colour targets, six presets and ocean reset. A local chooser stub supplied sky, LUT and two cloud maps, checked removal and history, cancelled untitled Save As, then saved and reopened the scene. This covers editor callbacks independently of desktop file picker interaction. Native named close prompts passed save, discard, cancel and failed write. The first simulated save click missed the prompt and passed on an isolated repeat.

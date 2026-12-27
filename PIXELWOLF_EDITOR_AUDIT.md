@@ -81,3 +81,7 @@ Mesh and Surface now share assignment history. Prefab export follows rig depende
 ### v0.2 asset browser pass
 
 The browser now limits DDS reads and supports uppercase PNG sidecars. A repeated refresh test exposed stalled low-priority work. The single standard worker job passed six runs. See [fixture sizes and limitations](PIXELWOLF_DEVELOPMENT.md#v02-browser-measurements).
+
+### v0.2 terrain, weather and save pass
+
+Terrain streaming controls now mark the scene dirty and support undo. Fixed-center editing, eviction, weather callbacks, map history and save outcomes are covered in [streaming and weather checks](PIXELWOLF_DEVELOPMENT.md#v02-streaming-and-weather-checks). Manual edits remain tied to resident terrain chunks.

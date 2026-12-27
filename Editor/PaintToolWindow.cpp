@@ -55,16 +55,16 @@ void PaintToolWindow::Create(EditorComponent* _editor)
 			break;
 		case MODE_TERRAIN_MATERIAL:
 			RecreateTerrainMaterialButtons();
-			infoLabel.SetText("You can paint terrain material layers. The paintable materials are those which are referenced by the terrain.");
+			infoLabel.SetText("Paint terrain material layers. Turn off Center to Cam in Terrain before painting. Removing chunks discards their edits.");
 			break;
 		case MODE_VERTEXCOLOR:
 			infoLabel.SetText("In vertex color mode, you can paint colors on geometry (per vertex). \"Use vertex colors\" will be automatically enabled for the affected materials. If there is no vertexcolors vertex buffer, one will be created with white as default for every vertex.");
 			break;
 		case MODE_SCULPTING_ADD:
-			infoLabel.SetText("In sculpt - ADD mode, you can modify vertex positions by ADD operation along normal vector (average normal of vertices touched by brush).");
+			infoLabel.SetText("Raise vertices along the average normal. For terrain, turn off Center to Cam first to keep edited chunks loaded.");
 			break;
 		case MODE_SCULPTING_SUBTRACT:
-			infoLabel.SetText("In sculpt - SUBTRACT mode, you can modify vertex positions by SUBTRACT operation along normal vector (average normal of vertices touched by brush).");
+			infoLabel.SetText("Lower vertices along the average normal. For terrain, turn off Center to Cam first to keep edited chunks loaded.");
 			break;
 		case MODE_SOFTBODY_PINNING:
 			infoLabel.SetText("In soft body pinning mode, the soft body vertices can be pinned down (so they will be fixed and drive physics)");

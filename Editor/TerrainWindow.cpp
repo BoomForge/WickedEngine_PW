@@ -643,24 +643,40 @@ void TerrainWindow::Create(EditorComponent* _editor)
 		terrain->SetGenerationStarted(false);
 	};
 
+	// Store only the streaming setting. Generated chunks remain owned by Wicked.
+	auto streamingToggle = [this](auto get, auto set) {
+		return [this, get, set](wi::gui::EventArgs args) {
+			auto* current = editor->GetCurrentScene().terrains.GetComponent(entity);
+			if (!current || (current->*get)() == args.bValue)
+				return;
+			auto apply = [id = entity, set, enabled = args.bValue](Scene& scene, bool undo) {
+				if (auto* target = scene.terrains.GetComponent(id))
+				{
+					if (target->IsGenerationBusy())
+						target->Generation_Cancel();
+					(target->*set)(undo ? !enabled : enabled);
+				}
+			};
+			editor->AdvanceHistory() << EditorComponent::HISTORYOP_WORLD;
+			editor->GetCurrentEditorScene().history.back().restoreWorld = apply;
+			apply(editor->GetCurrentScene(), false);
+		};
+	};
+	using TerrainType = wi::terrain::Terrain;
 	centerToCamCheckBox.Create("Center to Cam: ");
-	centerToCamCheckBox.SetTooltip("Automatically generate chunks around camera. This sets the center chunk to camera position.");
+	centerToCamCheckBox.SetTooltip("Turn off before painting to keep this area loaded while moving the camera. Keep the generation distance unchanged.");
 	centerToCamCheckBox.SetSize(XMFLOAT2(hei, hei));
 	centerToCamCheckBox.SetPos(XMFLOAT2(x, y));
 	centerToCamCheckBox.SetCheck(true);
-	centerToCamCheckBox.OnClick([=](wi::gui::EventArgs args) {
-		terrain->SetCenterToCamEnabled(args.bValue);
-		});
+	centerToCamCheckBox.OnClick(streamingToggle(&TerrainType::IsCenterToCamEnabled, &TerrainType::SetCenterToCamEnabled));
 	AddWidget(&centerToCamCheckBox);
 
 	removalCheckBox.Create("Removal: ");
-	removalCheckBox.SetTooltip("Automatically remove chunks that are farther than generation distance around center chunk.");
+	removalCheckBox.SetTooltip("Distant chunks are deleted, including manual edits. Disabling removal while following the camera increases memory use.");
 	removalCheckBox.SetSize(XMFLOAT2(hei, hei));
 	removalCheckBox.SetPos(XMFLOAT2(x + 100, y));
 	removalCheckBox.SetCheck(true);
-	removalCheckBox.OnClick([=](wi::gui::EventArgs args) {
-		terrain->SetRemovalEnabled(args.bValue);
-		});
+	removalCheckBox.OnClick(streamingToggle(&TerrainType::IsRemovalEnabled, &TerrainType::SetRemovalEnabled));
 	AddWidget(&removalCheckBox);
 
 	grassCheckBox.Create("Grass: ");
@@ -1873,6 +1889,12 @@ void TerrainWindow::SetupAssets()
 
 void TerrainWindow::Update(const wi::Canvas& canvas, float dt)
 {
+	if (auto* current = editor->GetCurrentScene().terrains.GetComponent(entity))
+	{
+		centerToCamCheckBox.SetCheck(current->IsCenterToCamEnabled());
+		removalCheckBox.SetCheck(current->IsRemovalEnabled());
+	}
+
 	// Check whether any modifiers were "closed", and we will really remove them here if so:
 	if (!modifiers_to_remove.empty())
 	{
